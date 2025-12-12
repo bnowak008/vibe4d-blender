@@ -116,36 +116,9 @@ def _img_to_uri(filepath):
 
 
 def _upload_image_to_server(image_data_bytes: bytes, source_type: str, context) -> Optional[str]:
-    try:
-        from ..api.client import api_client
-        from ..auth.manager import auth_manager
-
-        if not auth_manager.is_authenticated(context):
-            logger.warning("Not authenticated, cannot upload image")
-            return None
-
-        user_id = getattr(context.window_manager, 'vibe4d_user_id', '')
-        token = getattr(context.window_manager, 'vibe4d_user_token', '')
-
-        from ..utils.history_manager import history_manager
-        chat_id = history_manager.get_current_chat_id(context)
-
-        if not chat_id:
-            logger.warning("No active chat session, cannot upload image")
-            return None
-
-        success, image_id = api_client.upload_image(chat_id, image_data_bytes, source_type, user_id, token)
-
-        if success and image_id:
-            logger.info(f"Successfully uploaded {source_type} image: {image_id}")
-            return image_id
-        else:
-            logger.warning(f"Failed to upload {source_type} image")
-            return None
-
-    except Exception as e:
-        logger.error(f"Error uploading image: {str(e)}")
-        return None
+    # Auth removed - image upload to vibe4d server no longer supported
+    logger.warning("Image upload to vibe4d server is no longer supported (auth removed)")
+    return None
 
 
 class ToolsManager:
@@ -319,8 +292,6 @@ class ToolsManager:
                 base64_data = base64.b64encode(image_data).decode('utf-8')
                 data_uri = f"data:image/png;base64,{base64_data}"
 
-                image_id = _upload_image_to_server(image_data, "viewport", context)
-
                 result_data = {
                 :data_uri,
                 : original_res_x,
@@ -329,9 +300,6 @@ class ToolsManager:
                 :"PNG",
                 : shading_mode
                 }
-
-                if image_id:
-                    result_data["image_id"] = image_id
 
                 try:
                     os.unlink(temp_filepath)
@@ -418,8 +386,6 @@ class ToolsManager:
                 base64_data = base64.b64encode(image_data).decode('utf-8')
                 data_uri = f"data:image/png;base64,{base64_data}"
 
-                image_id = _upload_image_to_server(image_data, "camera_view", context)
-
                 result_data = {
                 :data_uri,
                 : original_res_x,
@@ -430,9 +396,6 @@ class ToolsManager:
                 :"PNG",
                 : shading_mode
                 }
-
-                if image_id:
-                    result_data["image_id"] = image_id
 
                 try:
                     os.unlink(temp_filepath)
@@ -476,8 +439,6 @@ class ToolsManager:
                 base64_data = base64.b64encode(image_data).decode('utf-8')
                 data_uri = f"data:image/png;base64,{base64_data}"
 
-                image_id = _upload_image_to_server(image_data, "screenshot", context)
-
                 result_data = {
                 :data_uri,
                 : file_size,
@@ -487,9 +448,6 @@ class ToolsManager:
                 if context.window:
                     result_data["window_width"] = context.window.width
                     result_data["window_height"] = context.window.height
-
-                if image_id:
-                    result_data["image_id"] = image_id
 
                 try:
                     os.unlink(temp_filepath)
@@ -662,17 +620,8 @@ class ToolsManager:
             if not image_data:
                 return False, {"result": f"Failed to render object '{object_name}'"}
 
-            data_uri_prefix = "data:image/png;base64,"
-            if image_data.startswith(data_uri_prefix):
-                base64_part = image_data[len(data_uri_prefix):]
-                image_bytes = base64.b64decode(base64_part)
-                image_id = _upload_image_to_server(image_bytes, "object_screenshot", context)
-
-                result_data = {"image_data": image_data}
-                if image_id:
-                    result_data["image_id"] = image_id
-
-                return True, {"result": result_data}
+            result_data = {"image_data": image_data}
+            return True, {"result": result_data}
             else:
                 return True, {"result": {"image_data": image_data}}
 
@@ -787,35 +736,59 @@ class ToolsManager:
     def _import_image_tool(self, arguments: Dict[str, Any], context) -> Tuple[bool, Any]:
 
         try:
-            image_id = arguments.get("image_id", "")
+            data_uri = arguments.get("data_uri", "")
+            image_id = arguments.get("image_id", "")  # For backward compatibility
             import_type = arguments.get("import_type", "texture")
             custom_name = arguments.get("name", "")
-
-            if not image_id:
-                return False, {"result": "image_id is required"}
 
             if import_type not in ["texture", "image_plane", "background"]:
                 return False, {
                     "result": f"Invalid import_type: {import_type}. Must be texture, image_plane, or background"}
 
-            from ..api.client import api_client
-            from ..auth.manager import auth_manager
+            # If data_uri not provided, try to find it from chat history using image_id
+            if not data_uri and image_id:
+                from ..utils.history_manager import history_manager
+                chat_id = history_manager.get_current_chat_id(context)
+                messages = history_manager.get_chat_messages(context, chat_id)
+                
+                # Search recent messages for image with matching data
+                for msg in reversed(messages):
+                    content = msg.get("content", "")
+                    if isinstance(content, list):
+                        for item in content:
+                            if isinstance(item, dict) and item.get("type") == "image_url":
+                                image_url = item.get("image_url", {}).get("url", "")
+                                if image_url and image_url.startswith("data:image"):
+                                    data_uri = image_url
+                                    break
+                    elif isinstance(content, str) and content.startswith("data:image"):
+                        data_uri = content
+                        break
+                    if data_uri:
+                        break
 
-            if not auth_manager.is_authenticated(context):
-                return False, {"result": "Not authenticated. Please log in first."}
+            if not data_uri:
+                return False, {"result": "data_uri is required. Provide a data URI from a previous image capture."}
 
-            user_id = getattr(context.window_manager, 'vibe4d_user_id', '')
-            token = getattr(context.window_manager, 'vibe4d_user_token', '')
+            if not data_uri.startswith("data:image"):
+                return False, {"result": "Invalid data URI format. Expected data:image/png;base64,..."}
 
-            chat_id_prop = getattr(context.scene, 'vibe4d_current_chat_id', '')
-            if not chat_id_prop:
-                return False, {"result": "No active chat session"}
+            # Extract base64 data
+            data_uri_prefix = "data:image/png;base64,"
+            if not data_uri.startswith(data_uri_prefix):
+                # Try other formats
+                for prefix in ["data:image/jpeg;base64,", "data:image/jpg;base64,", "data:image/png;base64,"]:
+                    if data_uri.startswith(prefix):
+                        data_uri_prefix = prefix
+                        break
+                else:
+                    return False, {"result": "Unsupported image format in data URI"}
 
-            logger.info(f"Downloading image {image_id} from chat {chat_id_prop}")
-            success, image_data = api_client.download_image(chat_id_prop, image_id, user_id, token)
-
-            if not success or not image_data:
-                return False, {"result": f"Failed to download image {image_id}"}
+            base64_part = data_uri[len(data_uri_prefix):]
+            try:
+                image_data = base64.b64decode(base64_part)
+            except Exception as e:
+                return False, {"result": f"Failed to decode base64 data: {str(e)}"}
 
             temp_file = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
             temp_path = temp_file.name
@@ -836,7 +809,7 @@ class ToolsManager:
                     logger.error(f"File size mismatch: expected {len(image_data)}, got {file_size}")
                     return False, {"result": "Image file size mismatch"}
 
-                image_name = custom_name if custom_name else f"vibe4d_{image_id}"
+                image_name = custom_name if custom_name else "imported_image"
 
                 if import_type == "texture":
                     if image_name in bpy.data.images:
@@ -974,15 +947,7 @@ class ToolsManager:
             image_data_uri = result_data["image_data"]
             data_uri_prefix = "data:image/png;base64,"
 
-            if image_data_uri.startswith(data_uri_prefix):
-                base64_part = image_data_uri[len(data_uri_prefix):]
-                image_bytes = base64.b64decode(base64_part)
-                image_id = _upload_image_to_server(image_bytes, "render", context)
-
-                if image_id:
-                    result_data["image_id"] = image_id
-                    logger.debug(f"Added image_id {image_id} to render result")
-
+            # Image data URI is already in result_data, no need to upload
             return result_data
 
         except Exception as e:

@@ -1,0 +1,175 @@
+---
+alwaysApply: false
+---
+# [Project Name] - Development Guidelines
+
+## Project Overview
+A brief, high-level description of the project, its purpose, and its intended users. This section should provide context for anyone new to the project.
+
+## Architecture Overview
+
+### Monorepo/Repository Structure
+A diagram or description of the project's folder structure.
+```
+[project-name]/
+├── apps/
+│   ├── web-app/         # Primary web application
+│   ├── mobile-app/      # Mobile application
+│   └── api/             # Backend API
+│
+├── packages/
+│   ├── core/           # Core business logic
+│   ├── db/             # Database schema and migrations
+│   ├── shared/         # Shared types, utilities, etc.
+│   └── ui/             # Shared UI components
+```
+
+### Technology Stack
+- **Runtime**: e.g., Node.js, Bun, Deno
+- **Frontend**: e.g., React, Vue, Svelte, TypeScript
+- **Backend**: e.g., Express, NestJS, Hono
+- **Database**: e.g., PostgreSQL, MySQL, MongoDB
+- **Storage**: e.g., AWS S3, Cloudflare R2
+- **Deployment**: e.g., Docker, Vercel, AWS
+
+## Core Development Principles
+
+### Task Execution Rules
+- ALWAYS execute explicitly requested tasks without asking for confirmation.
+- NEVER ask if the user wants to do what they've just explicitly requested.
+- NEVER list options that were already specified in the user's request.
+- Only ask for clarification when:
+  - Critical information is missing
+  - Multiple valid approaches exist and no preference was specified
+  - Potential conflicts or risks need to be addressed
+  - Technical limitations require alternative solutions
+- If a task is clear and complete:
+  - Execute it directly
+  - Provide progress updates
+  - Report completion status
+  - Highlight any relevant outcomes or next steps
+
+### Code Standards
+- **ALWAYS use functions over classes** (if applicable to the language/paradigm)
+- **ALWAYS use types/schemas over interfaces** (if applicable)
+- **NEVER use 'any' type - use strict typing**
+- **NEVER add comments unless explicitly requested**
+- Use clear, descriptive variable and function names
+- Follow clean code principles for self-documenting code
+- Casting a type to "any" is NOT A VALID SOLUTION!
+
+### Package Management
+- Use `[package manager]` for all package management (e.g., npm, yarn, pnpm, bun)
+- Use `[package manager] install` for dependencies
+- Use `[package manager] run <script>` for scripts
+- Use `[package manager] test` for testing
+- Use `[package manager] build` for building
+
+## Key Features & Domains
+List the major features or domains of the application. This helps to understand the core functionalities.
+- **Feature A**: Description of what this feature does.
+- **Feature B**: Description of what this feature does.
+- **User Management**: Authentication, authorization, roles.
+- **Analytics**: Data collection and reporting.
+
+## Development Workflow
+
+### Build Commands
+- `[package manager] run dev` - Start development servers
+- `[package manager] run build` - Build all packages and apps
+- `[package manager] run test` - Run tests
+- `[package manager] run lint` - Run linter
+
+### Database Commands
+- `[package manager] run db:generate` - Generate migrations
+- `[package manager] run db:migrate` - Apply migrations
+- `[package manager] run db:studio` - Open database GUI
+
+## Security & Best Practices
+
+### Authentication & Authorization
+- Use a reputable library for session management.
+- Implement role-based access control (RBAC) or other permission models.
+- Support different user types if necessary (e.g., guest, authenticated).
+- Implement proper CORS policies.
+
+### Data Protection
+- Validate all inputs with schemas (e.g., Zod, Yup).
+- Use parameterized queries or an ORM to prevent SQL injection.
+- Implement proper file upload validation.
+- Sanitize user inputs to prevent XSS.
+- Use secure API communication (HTTPS).
+
+### Multi-tenancy (if applicable)
+- Implement data isolation between tenants.
+- Use proper foreign key constraints.
+- Audit sensitive data access.
+
+## Performance Guidelines
+
+### Frontend Optimization
+- Implement code splitting and lazy loading.
+- Use a server state management library (e.g., React Query, SWR).
+- Optimize bundle sizes.
+- Use proper caching strategies.
+- Implement virtualization for large lists.
+
+### Backend Optimization
+- Use proper database indexing.
+- Implement query result caching where appropriate.
+- Use transactions for atomic operations.
+- Optimize API response times.
+- Implement proper error handling.
+
+### Database Performance
+- Create indexes for frequently queried columns.
+- Use composite indexes for common query patterns.
+- Implement proper pagination.
+- Monitor query performance.
+
+## Error Handling
+
+### Frontend Error Handling
+- Implement error boundaries.
+- Use toast notifications or other UI for user feedback on errors.
+- Provide fallback UI for failed states.
+- Handle network errors gracefully.
+- Log errors to a monitoring service.
+
+### Backend Error Handling
+- Use proper HTTP status codes for error responses.
+- Implement custom exception classes for different error types.
+- Handle validation errors gracefully.
+- Log errors with appropriate context.
+- Return a consistent error response format.
+
+## Testing Strategy
+
+### Code Quality
+- Use a statically typed language (e.g., TypeScript) for type safety.
+- Follow consistent naming conventions.
+- Maintain a clean dependency tree.
+- Use a linter (e.g., ESLint) for code quality.
+- Write self-documenting code.
+
+### Testing Approach
+- Use a testing framework (e.g., Jest, Vitest) for unit and integration tests.
+- Test database migrations with realistic data.
+- Validate schema relationships.
+- Test error scenarios and edge cases.
+- Maintain good test coverage.
+
+## Deployment & Infrastructure
+
+### Deployment
+- Use a CI/CD pipeline for automated deployments.
+- Use serverless functions or containerization for hosting.
+- Use a CDN for static assets.
+- Implement proper environment configuration (dev, staging, prod).
+- Use a tool for managing infrastructure (e.g., Terraform, Pulumi).
+
+### Environment Management
+- Use a library for environment variable validation.
+- Support different environments.
+- Implement proper configuration management.
+- Handle secrets securely.

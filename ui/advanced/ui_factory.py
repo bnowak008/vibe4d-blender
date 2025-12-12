@@ -548,22 +548,44 @@ class ImprovedUIFactory:
                 if not self.check_and_handle_connectivity():
                     return
 
-                is_authenticated = getattr(context.window_manager, 'vibe4d_authenticated', False)
-
-                if is_authenticated:
+                # Check for OpenRouter API key instead of vibe4d authentication
+                try:
+                    from ...utils.storage import secure_storage
+                    from ...api.openrouter_client import openrouter_client
+                    
+                    api_key = secure_storage.load_api_key()
+                    
+                    if api_key:
+                        # Validate the API key
+                        is_valid, error_msg = openrouter_client.validate_api_key(api_key)
+                        context.window_manager.vibe4d_api_key = api_key
+                        context.window_manager.vibe4d_api_key_valid = is_valid
+                        
+                        if is_valid:
+                            self.switch_to_view(ViewState.MAIN)
+                        else:
+                            # API key exists but is invalid - show settings to fix it
+                            logger.warning(f"API key is invalid: {error_msg}")
+                            self.switch_to_view(ViewState.MAIN)  # Still go to main, but user should check settings
+                    else:
+                        # No API key - show main view (user can configure in settings)
+                        # Optionally, we could show a banner in main view prompting to configure
+                        self.switch_to_view(ViewState.MAIN)
+                        
+                except Exception as e:
+                    logger.error(f"Error checking API key: {e}")
+                    # Fallback: go to main view
                     self.switch_to_view(ViewState.MAIN)
-                else:
-                    self.switch_to_view(ViewState.AUTH)
 
             except Exception as e:
                 logger.error(f"Error determining startup view: {e}")
                 import traceback
                 logger.error(traceback.format_exc())
                 try:
-                    self.switch_to_view(ViewState.AUTH)
-                    logger.info("Fallback: Switched to auth view due to error")
+                    self.switch_to_view(ViewState.MAIN)
+                    logger.info("Fallback: Switched to main view due to error")
                 except Exception as fallback_error:
-                    logger.error(f"Failed to switch to auth view as fallback: {fallback_error}")
+                    logger.error(f"Failed to switch to main view as fallback: {fallback_error}")
 
         def add_image_message_to_scrollview(self, text: str, image_data_uri: str, is_ai_response: bool = False):
 

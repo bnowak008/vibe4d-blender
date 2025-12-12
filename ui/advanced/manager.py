@@ -352,39 +352,51 @@ class UIManager:
                 self._last_sent_prompt = prompt
 
                 from ...llm.request_builder import LLMRequestBuilder
-                from ...api.websocket_client import llm_websocket_client
+                from ...api.openrouter_client import openrouter_client
 
-                if not llm_websocket_client.is_ready_for_new_request():
-                    logger.info("WebSocket client is busy or has active connection, waiting...")
+                if not openrouter_client.is_ready_for_new_request():
+                    logger.info("OpenRouter client is busy or has active connection, waiting...")
 
                 context = bpy.context
 
-                if not getattr(context.window_manager, 'vibe4d_authenticated', False):
-                    logger.error("Not authenticated")
-                    self._handle_api_error("Please authenticate first")
+                # Check for OpenRouter API key instead of vibe4d auth
+                api_key = getattr(context.window_manager, 'vibe4d_api_key', None)
+                if not api_key:
+                    # Try to get from storage
+                    try:
+                        from ...utils.storage import secure_storage
+                        api_key = secure_storage.load_api_key()
+                    except Exception as e:
+                        logger.debug(f"Failed to load API key from storage: {e}")
+                        pass
+                
+                if not api_key:
+                    logger.error("OpenRouter API key not set")
+                    self._handle_api_error("Please set your OpenRouter API key in settings")
                     return
 
-                user_id = getattr(context.window_manager, 'vibe4d_user_id', '')
-                token = getattr(context.window_manager, 'vibe4d_user_token', '')
+                openrouter_client.set_api_key(api_key)
 
-                if not user_id or not token:
-                    logger.error("Authentication credentials missing")
-                    self._handle_api_error("Authentication credentials missing")
-                    return
+                selected_model = getattr(context.scene, 'vibe4d_model', 'anthropic/claude-3-opus')
+                # Map old model names to OpenRouter format if needed
+                model_mapping = {
+                    'gpt-5-mini': 'openai/gpt-4-turbo',
+                    'gpt-4': 'openai/gpt-4-turbo',
+                    'claude-3-opus': 'anthropic/claude-3-opus',
+                    'claude-3-sonnet': 'anthropic/claude-3-sonnet',
+                }
+                if selected_model in model_mapping:
+                    selected_model = model_mapping[selected_model]
 
-                selected_model = getattr(context.scene, 'vibe4d_model', 'gpt-5-mini')
-
-                request = LLMRequestBuilder.build_chat_request(
+                request = LLMRequestBuilder.build_openrouter_request(
                     context=context,
                     prompt=prompt,
-                    user_id=user_id,
-                    token=token,
                     model=selected_model
                 )
 
-                self._websocket_client = llm_websocket_client
+                self._websocket_client = openrouter_client
 
-                success = llm_websocket_client.send_prompt_request(
+                success = openrouter_client.send_prompt_request(
                     request_data=request,
                     on_progress=self._handle_api_progress,
                     on_complete=self._handle_api_complete,
@@ -1273,14 +1285,23 @@ class UIManager:
 
                     context = bpy.context
 
-                    model_mapping = {
-                    :"claude-sonnet-4-5",
-                    : "gpt-5",
-                    :"gpt-5-mini"
-                    }
-
-
-                    internal_model = model_mapping.get(selected_model, selected_model.lower().replace(" ", "-"))
+                    # Convert display name to OpenRouter model ID
+                    try:
+                        from ...llm.models import get_model_id_from_display_name
+                        internal_model = get_model_id_from_display_name(selected_model)
+                    except Exception as e:
+                        logger.warning(f"Failed to get model ID from display name: {e}")
+                        # Fallback mapping for old model names
+                        model_mapping = {
+                            "Claude Sonnet 4.5": "anthropic/claude-3-sonnet",
+                            "GPT 5": "openai/gpt-4-turbo",
+                            "GPT 5 Mini": "openai/gpt-4-turbo",
+                            "Claude 3 Opus": "anthropic/claude-3-opus",
+                            "Claude 3 Sonnet": "anthropic/claude-3-sonnet",
+                            "GPT-4 Turbo": "openai/gpt-4-turbo",
+                            "GPT-4o": "openai/gpt-4o",
+                        }
+                        internal_model = model_mapping.get(selected_model, "anthropic/claude-3-opus")
 
                     context.scene.vibe4d_model = internal_model
 

@@ -20,7 +20,6 @@ from . import llm
 from . import operators
 from . import ui
 from . import utils
-from .auth.manager import auth_manager
 from .utils.instructions_manager import instruction_manager
 from .utils.logger import logger
 from .utils.settings_manager import settings_manager
@@ -46,14 +45,10 @@ screenshot_object = api.screenshot_object
 def load_auth_and_settings_on_file_load(file):
     try:
         if bpy.context.scene:
-            is_authenticated = getattr(bpy.context.window_manager, 'vibe4d_authenticated', False)
-            if not is_authenticated:
-                auth_manager.initialize_auth(bpy.context)
-
             settings_manager.initialize_settings(bpy.context)
             instruction_manager.initialize_instruction(bpy.context)
     except Exception as e:
-        logger.debug(f"Failed to load auth/settings/instructions on file load: {str(e)}")
+        logger.debug(f"Failed to load settings/instructions on file load: {str(e)}")
 
 
 @persistent
@@ -192,11 +187,10 @@ def register():
 
         try:
             if bpy.context.scene:
-                auth_manager.initialize_auth(bpy.context)
                 settings_manager.initialize_settings(bpy.context)
                 instruction_manager.initialize_instruction(bpy.context)
         except Exception as e:
-            logger.debug(f"Failed to load initial auth/settings/instructions: {str(e)}")
+            logger.debug(f"Failed to load initial settings/instructions: {str(e)}")
 
         logger.info("Vibe4D addon registered successfully")
 

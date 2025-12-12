@@ -288,6 +288,19 @@ def register_properties():
         default=False
     )
 
+    WindowManager.vibe4d_api_key = StringProperty(
+        name="OpenRouter API Key",
+        description="OpenRouter API key for LLM access",
+        default="",
+        options={'HIDDEN', 'SKIP_SAVE'}
+    )
+
+    WindowManager.vibe4d_api_key_valid = BoolProperty(
+        name="API Key Valid",
+        description="Whether the OpenRouter API key is valid",
+        default=False
+    )
+
     Scene.vibe4d_generation_progress = IntProperty(
         name="Generation Progress",
         description="Current generation progress percentage",

@@ -17,6 +17,7 @@ class SecureStorage:
         self.credentials_file = self.config_dir / "credentials.json"
         self.instructions_file = self.config_dir / "instructions.json"
         self.settings_file = self.config_dir / "settings.json"
+        self.api_key_file = self.config_dir / "api_key.json"
 
         self.config_dir.mkdir(parents=True, exist_ok=True)
 
@@ -364,6 +365,76 @@ class SecureStorage:
 
         except Exception as e:
             logger.error(f"Failed to clear settings: {str(e)}")
+            return False
+
+    def save_api_key(self, api_key: str) -> bool:
+        """Save OpenRouter API key with basic obfuscation."""
+        try:
+            if not isinstance(api_key, str) or not api_key.strip():
+                logger.error("Invalid API key format: expected non-empty string")
+                return False
+
+            # Basic obfuscation: simple character shift (not encryption, just not plaintext)
+            obfuscated = ''.join(chr(ord(c) + 1) if c != '\n' else c for c in api_key)
+            
+            api_key_data = {
+                "api_key": obfuscated
+            }
+
+            success = self._atomic_write(self.api_key_file, api_key_data)
+
+            if success:
+                logger.info("API key saved successfully")
+            else:
+                logger.error("Failed to save API key")
+
+            return success
+
+        except Exception as e:
+            logger.error(f"Failed to save API key: {str(e)}")
+            return False
+
+    def load_api_key(self) -> Optional[str]:
+        """Load OpenRouter API key from storage."""
+        try:
+            if not self.api_key_file.exists():
+                logger.debug("No saved API key found")
+                return None
+
+            with open(self.api_key_file, 'r') as f:
+                data = json.load(f)
+
+            if not isinstance(data, dict):
+                logger.error("Invalid API key file format: expected dict")
+                return None
+
+            obfuscated = data.get("api_key", "")
+            if not obfuscated:
+                logger.warning("API key file is empty")
+                return None
+
+            # De-obfuscate
+            api_key = ''.join(chr(ord(c) - 1) if c != '\n' else c for c in obfuscated)
+
+            return api_key
+
+        except json.JSONDecodeError as e:
+            logger.error(f"Invalid API key file format: {str(e)}")
+            return None
+        except Exception as e:
+            logger.error(f"Failed to load API key: {str(e)}")
+            return None
+
+    def clear_api_key(self) -> bool:
+        """Clear saved OpenRouter API key."""
+        try:
+            if self.api_key_file.exists():
+                self.api_key_file.unlink()
+                logger.info("API key cleared")
+            return True
+
+        except Exception as e:
+            logger.error(f"Failed to clear API key: {str(e)}")
             return False
 
 

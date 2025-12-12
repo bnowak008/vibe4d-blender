@@ -404,12 +404,6 @@ class AuthView(BaseView):
 
                 try:
 
-                    try:
-                        from ...auth.manager import auth_manager
-                    except ImportError:
-
-                        from vibe4d.auth.manager import auth_manager
-
                     context = bpy.context
 
                     data = data_or_error
@@ -421,10 +415,6 @@ class AuthView(BaseView):
                     context.window_manager.vibe4d_authenticated = True
                     plan_name = data.get("plan_id", "unknown")
                     context.window_manager.vibe4d_status = f"Authenticated ({plan_name} plan)"
-
-                    auth_manager.save_auth_state(context)
-
-                    auth_manager.update_usage_info(context)
 
                     logger.info(f"Successfully authenticated user: {data.get('email', 'Unknown')}")
 
@@ -587,51 +577,14 @@ class AuthView(BaseView):
                 return False
 
         def is_authenticated(self) -> bool:
-
-            try:
-
-                try:
-                    from ...auth.manager import auth_manager
-                except ImportError:
-
-                    from vibe4d.auth.manager import auth_manager
-
-                context = bpy.context
-                return auth_manager.is_authenticated(context)
-            except Exception as e:
-                logger.error(f"Error checking authentication status: {e}")
-                return False
+            # Auth removed - always return False since we don't use vibe4d auth anymore
+            return False
 
         def get_user_info(self) -> Dict[str, Any]:
-
-            try:
-
-                try:
-                    from ...auth.manager import auth_manager
-                except ImportError:
-
-                    from vibe4d.auth.manager import auth_manager
-
-                context = bpy.context
-                return auth_manager.get_user_info(context) or {}
-            except Exception as e:
-                logger.error(f"Error getting user info: {e}")
-                return {}
+            # Auth removed - return empty dict
+            return {}
 
         def logout(self) -> bool:
-
-            try:
-
-                try:
-                    from ...auth.manager import auth_manager
-                except ImportError:
-
-                    from vibe4d.auth.manager import auth_manager
-
-                context = bpy.context
-                auth_manager.logout(context)
-                logger.info("User logged out successfully")
-                return True
-            except Exception as e:
-                logger.error(f"Error during logout: {e}")
-                return False
+            # Auth removed - no-op
+            logger.info("Logout called but auth is removed")
+            return True

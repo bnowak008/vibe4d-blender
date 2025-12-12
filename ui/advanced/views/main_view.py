@@ -324,7 +324,15 @@ class MainView(BaseView):
             send_button_corner_radius = self.SEND_BUTTON_CORNER_RADIUS
             send_button_spacing = self.SEND_BUTTON_SPACING
 
-            model_options = ["Claude Sonnet 4.5", "GPT 5", "GPT 5 Mini"]
+            # Load OpenRouter models
+            try:
+                from ....llm.models import get_model_display_names, get_display_name_from_model_id
+                model_options = get_model_display_names(supports_tools_only=True)
+            except Exception as e:
+                logger.error(f"Failed to load models: {e}")
+                # Fallback to default models
+                model_options = ["Claude 3 Opus", "Claude 3 Sonnet", "GPT-4 Turbo", "GPT-4o"]
+
             model_dropdown = ModelDropdown(
                 model_options,
                 0, 0, self.DROPDOWN_WIDTH, self.DROPDOWN_HEIGHT,
@@ -335,23 +343,32 @@ class MainView(BaseView):
                 import bpy
                 context = bpy.context
 
-                current_model = getattr(context.scene, 'vibe4d_model', 'gpt-5-mini')
+                current_model = getattr(context.scene, 'vibe4d_model', 'anthropic/claude-3-opus')
 
-                model_reverse_mapping = {
-                :"Claude Sonnet 4.5",
-                : "GPT 5",
-                :"GPT 5 Mini"
-                }
-
-                display_model = model_reverse_mapping.get(current_model, "GPT 5 Mini")
+                # Convert model ID to display name
+                try:
+                    from ....llm.models import get_display_name_from_model_id
+                    display_model = get_display_name_from_model_id(current_model)
+                except Exception:
+                    # Fallback mapping for old model names
+                    model_reverse_mapping = {
+                        'gpt-5-mini': 'GPT-4 Turbo',
+                        'gpt-5': 'GPT-4 Turbo',
+                        'claude-3-opus': 'Claude 3 Opus',
+                        'claude-3-sonnet': 'Claude 3 Sonnet',
+                        'claude-sonnet-4-5': 'Claude 3 Sonnet',
+                    }
+                    display_model = model_reverse_mapping.get(current_model, "Claude 3 Opus")
 
                 if display_model in model_options:
                     model_dropdown.selected_index = model_options.index(display_model)
                 else:
-                    model_dropdown.selected_index = 1
+                    # Default to first model
+                    model_dropdown.selected_index = 0
 
             except Exception as e:
-                model_dropdown.selected_index = 1
+                logger.error(f"Error setting model dropdown: {e}")
+                model_dropdown.selected_index = 0
 
             components['model_dropdown'] = model_dropdown
 

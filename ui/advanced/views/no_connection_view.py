@@ -207,23 +207,11 @@ class NoConnectionView(BaseView):
                 success, _ = api_client._make_request("/v1/license/verify", {"license_key": "test"})
 
                 if success:
-
-                    import bpy
-                    context = bpy.context
-                    is_authenticated = getattr(context.window_manager, 'vibe4d_authenticated', False)
-
-                    if is_authenticated:
-
-                        if self.callbacks.get('on_view_change'):
-                            from ..ui_factory import ViewState
-                            self.callbacks['on_view_change'](ViewState.MAIN)
-                            logger.info("Connection restored - switching to main view")
-                    else:
-
-                        if self.callbacks.get('on_view_change'):
-                            from ..ui_factory import ViewState
-                            self.callbacks['on_view_change'](ViewState.AUTH)
-                            logger.info("Connection restored - switching to auth view")
+                    # Connection restored - always go to main view (auth removed)
+                    if self.callbacks.get('on_view_change'):
+                        from ..ui_factory import ViewState
+                        self.callbacks['on_view_change'](ViewState.MAIN)
+                        logger.info("Connection restored - switching to main view")
                 else:
 
                     logger.warning("Connection test failed - still no internet")

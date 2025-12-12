@@ -1,8 +1,6 @@
-from .manager import auth_manager
-
 classes = []
 
-__all__ = ['classes', 'auth_manager']
+__all__ = ['classes']
 
 
 def register():

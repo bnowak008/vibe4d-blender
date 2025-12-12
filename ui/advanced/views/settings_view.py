@@ -481,9 +481,6 @@ class SettingsView(BaseView):
         components = {}
 
         context = bpy.context
-        is_authenticated = getattr(context.window_manager, 'vibe4d_authenticated', False)
-        user_email = getattr(context.window_manager, 'vibe4d_user_email', '')
-        user_plan = getattr(context.window_manager, 'vibe4d_user_plan', '')
 
         try:
             from ....utils.instructions_manager import instruction_manager
@@ -506,12 +503,19 @@ class SettingsView(BaseView):
         except Exception as e:
             logger.error(f"Failed to load custom instructions for settings view: {e}")
 
-        current_usage = getattr(context.window_manager, 'vibe4d_current_usage', 0)
-        usage_limit = getattr(context.window_manager, 'vibe4d_usage_limit', 100)
-
-        if is_authenticated and not self.usage_data_fetched and not self.is_fetching_usage:
-            self.usage_data_fetched = True
-            self._fetch_usage_data_async()
+        # Load API key from storage
+        try:
+            from ....utils.storage import secure_storage
+            stored_api_key = secure_storage.load_api_key()
+            if stored_api_key:
+                # Show last 4 chars for reference
+                masked_key = "•" * (len(stored_api_key) - 4) + stored_api_key[-4:] if len(stored_api_key) > 4 else "•" * len(stored_api_key)
+                context.window_manager.vibe4d_api_key = stored_api_key
+            else:
+                masked_key = ""
+        except Exception as e:
+            logger.error(f"Failed to load API key: {e}")
+            masked_key = ""
 
         main_layout = self._create_layout_container(
         ,
@@ -537,165 +541,166 @@ class SettingsView(BaseView):
         content_start_y = button_y - get_small_spacing()
         current_y = content_start_y
 
-        if is_authenticated and user_email:
+        # LLM Configuration Section
+        api_config_title = Label("LLM Configuration", get_left_margin(), current_y,
+                                 get_plan_label_width(), get_label_height())
+        api_config_title.style = get_themed_component_style("title")
+        api_config_title.style.font_size = get_font_size()
+        api_config_title.set_text_align("left")
+        components['api_config_title'] = api_config_title
 
-            user_name = user_email.split('@')[0] if '@' in user_email else user_email
+        current_y = adjustCurrectY(current_y, get_label_height(), get_small_spacing())
 
-            name_label = Label(user_name, get_left_margin(), current_y, get_name_label_width(), get_label_height())
-            name_label.style = get_themed_component_style("title")
-            name_label.style.font_size = get_font_size()
-            name_label.set_text_align("left")
-            components['name_label'] = name_label
+        # API Key Container
+        api_container_height = CoordinateSystem.scale_int(120)
+        api_container = Container(get_left_margin(), current_y - api_container_height,
+                                  viewport_width - get_left_margin() - get_right_margin(),
+                                  api_container_height)
+        api_container.style.background_color = get_theme_color('bg_panel')
+        api_container.style.border_color = BORDER_COLOR
+        api_container.style.border_width = get_thin_border()
+        api_container.corner_radius = get_container_radius()
+        components['api_container'] = api_container
 
-            current_y = adjustCurrectY(current_y, get_label_height(),
-                                       CoordinateSystem.scale_int(6))
+        api_current_y = current_y - get_container_internal_padding()
 
-            plan_name = getattr(context.window_manager, 'vibe4d_plan_name', '')
-            if plan_name:
-                plan_display = plan_name
-            else:
-                plan_display = user_plan.title() if user_plan else "Free"
-            plan_text = f"Plan: {plan_display}"
-            plan_label = Label(plan_text, get_left_margin(), current_y, get_plan_label_width(), get_label_height())
-            plan_label.style = get_themed_component_style("label")
-            plan_label.style.font_size = get_font_size()
-            plan_label.style.text_color = MUTED_TEXT_COLOR
-            plan_label.set_text_align("left")
-            components['plan_label'] = plan_label
+        # API Key Input
+        api_key_input_height = get_input_height()
+        api_key_input = TextInput(
+            x=get_left_margin() + get_container_internal_padding(),
+            y=api_current_y - api_key_input_height,
+            width=viewport_width - get_left_margin() - get_right_margin() - (get_container_internal_padding() * 2) - get_logout_button_width() - get_small_spacing(),
+            height=api_key_input_height,
+            placeholder="Enter OpenRouter API key",
+            multiline=False,
+            auto_resize=False,
+        )
+        # Set masked key if available, otherwise leave empty for new entry
+        stored_api_key = getattr(context.window_manager, 'vibe4d_api_key', '')
+        if not stored_api_key:
+            # Try loading from storage
+            try:
+                from ....utils.storage import secure_storage
+                stored_api_key = secure_storage.load_api_key()
+                if stored_api_key:
+                    context.window_manager.vibe4d_api_key = stored_api_key
+            except Exception:
+                pass
+        
+        if stored_api_key:
+            masked_key = "•" * (len(stored_api_key) - 4) + stored_api_key[-4:] if len(stored_api_key) > 4 else "•" * len(stored_api_key)
+            api_key_input.set_text(masked_key)
+        api_key_input.on_change = self._handle_api_key_change
+        api_key_input.style = get_themed_component_style("input")
+        api_key_input.style.font_size = get_font_size()
+        api_key_input.style.background_color = get_theme_color('bg_panel')
+        api_key_input.style.border_color = BORDER_COLOR
+        api_key_input.style.border_width = get_thin_border()
+        components['api_key_input'] = api_key_input
 
-            current_y = adjustCurrectY(current_y, get_label_height(),
-                                       CoordinateSystem.scale_int(8))
+        # Save Button
+        save_button = Button("Save", 
+                            get_left_margin() + get_container_internal_padding() + api_key_input.bounds.width + get_small_spacing(),
+                            api_current_y - api_key_input_height,
+                            get_logout_button_width(), get_button_height(),
+                            corner_radius=get_extra_large_radius(), 
+                            on_click=self._handle_save_api_key)
+        save_button.style.background_color = PRIMARY_BUTTON_COLOR
+        save_button.style.text_color = ENABLED_TEXT_COLOR
+        save_button.style.hover_background_color = get_theme_color('button_hover')
+        save_button.style.font_size = get_font_size()
+        components['save_button'] = save_button
 
-            info_container = Container(get_left_margin(), current_y - get_info_container_height(),
-                                       viewport_width - get_left_margin() - get_right_margin(),
-                                       get_info_container_height())
-            info_container.style.background_color = get_theme_color('bg_panel')
-            info_container.style.border_color = BORDER_COLOR
-            info_container.style.border_width = get_thin_border()
-            info_container.corner_radius = get_container_radius()
-            components['info_container'] = info_container
+        # Status Indicator
+        api_key_valid = getattr(context.window_manager, 'vibe4d_api_key_valid', False)
+        status_text = "✓ Valid" if api_key_valid else ("✗ Invalid" if stored_api_key else "Not Set")
+        status_color = ENABLED_TEXT_COLOR if api_key_valid else (DISABLED_TEXT_COLOR if stored_api_key else MUTED_TEXT_COLOR)
+        
+        status_label = Label(status_text, 
+                            get_left_margin() + get_container_internal_padding(),
+                            api_current_y - api_key_input_height - get_small_label_height() - get_small_spacing(),
+                            get_plan_label_width(), get_small_label_height())
+        status_label.style = get_themed_component_style("label")
+        status_label.style.font_size = get_font_size()
+        status_label.style.text_color = status_color
+        status_label.set_text_align("left")
+        components['status_label'] = status_label
 
-            info_current_y = current_y - get_container_internal_padding()
+        # Get API Key Link
+        get_key_y = api_current_y - api_key_input_height - get_small_label_height() - get_small_spacing() - get_small_label_height() - get_small_spacing()
+        get_key_label = Label("Get API Key ↗", get_left_margin() + get_container_internal_padding(),
+                             get_key_y,
+                             get_plan_label_width(), get_small_label_height())
+        get_key_label.style = get_themed_component_style("label")
+        get_key_label.style.text_color = get_theme_color('text_muted')
+        get_key_label.style.font_size = get_font_size()
+        get_key_label.set_text_align("left")
+        get_key_label.add_text_segment(
+            0, len("Get API Key ↗"),
+            hover_style_name="link_hover",
+            clickable=True,
+            hoverable=True,
+            on_click=self._handle_open_openrouter,
+            on_hover_start=self._handle_link_hover_start,
+            on_hover_end=self._handle_link_hover_end
+        )
+        get_key_label.add_highlight_style("link_hover",
+                                         background_color=TRANSPARENT_COLOR,
+                                         text_color=get_theme_color('text_selected'))
+        components['get_key_label'] = get_key_label
 
-            email_label = Label(user_email, get_left_margin() + get_container_internal_padding(), info_current_y,
-                                viewport_width - get_left_margin() - get_right_margin() - (
-                                        get_container_internal_padding() * 2), get_small_label_height())
-            email_label.style = get_themed_component_style("label")
-            email_label.style.font_size = get_font_size()
-            email_label.set_text_align("left")
-            components['email_label'] = email_label
+        current_y = adjustCurrectY(current_y, api_container_height, get_big_spacing())
 
-            info_current_y = adjustCurrectY(info_current_y, get_small_label_height(),
-                                            CoordinateSystem.scale_int(8))
+        # Custom Instructions Section
+        instruction_section_title = Label("Custom instruction", get_left_margin(), current_y,
+                                          get_plan_label_width(), get_label_height())
+        instruction_section_title.style = get_themed_component_style("title")
+        instruction_section_title.style.font_size = get_font_size()
+        instruction_section_title.set_text_align("left")
+        components['instruction_section_title'] = instruction_section_title
 
-            if current_usage == 0 and usage_limit == 0:
-                usage_text = "Usages left: loading..."
-            else:
-                usage_text = f"Usages left: {usage_limit - current_usage}/{usage_limit}"
-            usage_label = Label(usage_text, get_left_margin() + get_container_internal_padding(), info_current_y,
-                                viewport_width - get_left_margin() - get_right_margin() - (
-                                        get_container_internal_padding() * 2), get_small_label_height())
-            usage_label.style = get_themed_component_style("label")
-            usage_label.style.font_size = get_font_size()
-            usage_label.set_text_align("left")
-            components['usage_label'] = usage_label
+        current_y = adjustCurrectY(current_y, get_label_height(), get_small_spacing())
 
-            info_current_y = adjustCurrectY(info_current_y, get_small_label_height(),
-                                            CoordinateSystem.scale_int(8))
+        instruction_container_height = CoordinateSystem.scale_int(140)
+        instruction_container = Container(get_left_margin(), current_y - instruction_container_height,
+                                          viewport_width - get_left_margin() - get_right_margin(),
+                                          instruction_container_height)
+        instruction_container.style.background_color = get_theme_color('bg_panel')
+        instruction_container.style.border_color = BORDER_COLOR
+        instruction_container.style.border_width = get_thin_border()
+        instruction_container.corner_radius = get_container_radius()
+        components['instruction_container'] = instruction_container
 
-            manage_sub_label = Label("Manage subscription ↗", get_left_margin() + get_container_internal_padding(),
-                                     info_current_y,
-                                     get_manage_sub_label_width(), get_small_label_height())
-            manage_sub_label.style = get_themed_component_style("label")
-            manage_sub_label.style.text_color = get_theme_color('text_muted')
-            manage_sub_label.style.font_size = get_font_size()
-            manage_sub_label.set_text_align("left")
-            manage_sub_label.add_text_segment(
-                0, len("Manage subscription ↗"),
-                hover_style_name="link_hover",
-                clickable=True,
-                hoverable=True,
-                on_click=self._handle_manage_subscription,
-                on_hover_start=self._handle_link_hover_start,
-                on_hover_end=self._handle_link_hover_end
-            )
-            manage_sub_label.add_highlight_style("link_hover",
-                                                 background_color=LINK_HOVER_BG_COLOR,
-                                                 text_color=get_theme_color('text_selected'))
-            components['manage_sub_label'] = manage_sub_label
+        current_instruction = getattr(context.scene, 'vibe4d_custom_instruction', '')
 
-            info_current_y = adjustCurrectY(info_current_y, get_small_label_height(),
-                                            CoordinateSystem.scale_int(8))
+        instruction_current_y = current_y - get_container_internal_padding()
+        instruction_input_height = instruction_container_height - (get_container_internal_padding() * 2)
 
-            logout_button = Button("Log out", get_left_margin() + get_container_internal_padding(), info_current_y,
-                                   get_logout_button_width(), get_large_button_height(),
-                                   corner_radius=get_extra_large_radius(), on_click=self._handle_logout)
-            logout_button.style.background_color = LOGOUT_BUTTON_COLOR
-            logout_button.style.text_color = ENABLED_TEXT_COLOR
-            logout_button.style.hover_background_color = LOGOUT_BUTTON_HOVER_COLOR
-            logout_button.style.font_size = get_font_size()
-            components['logout_button'] = logout_button
+        instruction_input = TextInput(
+            x=get_left_margin() + get_container_internal_padding(),
+            y=instruction_current_y - instruction_input_height,
+            width=viewport_width - get_left_margin() - get_right_margin() - (get_container_internal_padding() * 2),
+            height=instruction_input_height,
+            placeholder="Type your custom instructions here...",
+            multiline=True,
+            auto_resize=False,
+        )
+        instruction_input.set_text(current_instruction)
+        instruction_input.on_change = self._handle_instruction_text_change
+        instruction_input.style = get_themed_component_style("input")
+        instruction_input.style.font_size = get_font_size()
+        instruction_input.style.background_color = TRANSPARENT_COLOR
+        instruction_input.style.border_color = TRANSPARENT_COLOR
+        instruction_input.style.border_width = 0
+        instruction_input.style.focus_background_color = TRANSPARENT_COLOR
+        instruction_input.style.focus_border_color = TRANSPARENT_COLOR
+        instruction_input.style.focus_border_width = 0
+        instruction_input.corner_radius = 0
+        components['instruction_input'] = instruction_input
 
-            current_y = adjustCurrectY(current_y, get_info_container_height(), get_big_spacing())
+        current_y = adjustCurrectY(current_y, instruction_container_height, get_big_spacing())
 
-            instruction_section_title = Label("Custom instruction", get_left_margin(), current_y,
-                                              get_plan_label_width(), get_label_height())
-            instruction_section_title.style = get_themed_component_style("title")
-            instruction_section_title.style.font_size = get_font_size()
-            instruction_section_title.set_text_align("left")
-            components['instruction_section_title'] = instruction_section_title
-
-            current_y = adjustCurrectY(current_y, get_label_height(), get_small_spacing())
-
-            instruction_container_height = CoordinateSystem.scale_int(140)
-            instruction_container = Container(get_left_margin(), current_y - instruction_container_height,
-                                              viewport_width - get_left_margin() - get_right_margin(),
-                                              instruction_container_height)
-            instruction_container.style.background_color = get_theme_color('bg_panel')
-            instruction_container.style.border_color = BORDER_COLOR
-            instruction_container.style.border_width = get_thin_border()
-            instruction_container.corner_radius = get_container_radius()
-            components['instruction_container'] = instruction_container
-
-            current_instruction = getattr(context.scene, 'vibe4d_custom_instruction', '')
-
-            instruction_current_y = current_y - get_container_internal_padding()
-            instruction_input_height = instruction_container_height - (get_container_internal_padding() * 2)
-
-            instruction_input = TextInput(
-                x=get_left_margin() + get_container_internal_padding(),
-                y=instruction_current_y - instruction_input_height,
-                width=viewport_width - get_left_margin() - get_right_margin() - (get_container_internal_padding() * 2),
-                height=instruction_input_height,
-                placeholder="Type your custom instructions here...",
-                multiline=True,
-                auto_resize=False,
-            )
-            instruction_input.set_text(current_instruction)
-            instruction_input.on_change = self._handle_instruction_text_change
-            instruction_input.style = get_themed_component_style("input")
-            instruction_input.style.font_size = get_font_size()
-            instruction_input.style.background_color = TRANSPARENT_COLOR
-            instruction_input.style.border_color = TRANSPARENT_COLOR
-            instruction_input.style.border_width = 0
-            instruction_input.style.focus_background_color = TRANSPARENT_COLOR
-            instruction_input.style.focus_border_color = TRANSPARENT_COLOR
-            instruction_input.style.focus_border_width = 0
-            instruction_input.corner_radius = 0
-            components['instruction_input'] = instruction_input
-
-            current_y = adjustCurrectY(current_y, instruction_container_height, get_big_spacing())
-        else:
-            auth_message = Label("Please authenticate to access settings", get_left_margin(), current_y,
-                                 viewport_width - get_left_margin() - get_right_margin(), get_label_height())
-            auth_message.style = get_themed_component_style("label")
-            auth_message.style.text_color = AUTH_MESSAGE_COLOR
-            auth_message.style.font_size = get_font_size()
-            auth_message.set_text_align("left")
-            components['auth_message'] = auth_message
-            current_y = adjustCurrectY(current_y, get_label_height(), get_big_spacing())
-
-        links_section_title = Label("Vibe4D links", get_left_margin(), current_y, get_plan_label_width(),
+        links_section_title = Label("Links", get_left_margin(), current_y, get_plan_label_width(),
                                     get_label_height())
         links_section_title.style = get_themed_component_style("title")
         links_section_title.style.font_size = get_font_size()
@@ -929,6 +934,90 @@ class SettingsView(BaseView):
             except Exception as e:
                 logger.error(f"Error opening Twitter: {e}")
 
+        def _handle_api_key_change(self, new_text):
+            """Handle API key input change - store the real key temporarily."""
+            try:
+                context = bpy.context
+                # If the text doesn't start with bullets, it's a new key being entered
+                # Store it in window manager temporarily (not saved until Save is clicked)
+                if new_text and not new_text.startswith('•'):
+                    context.window_manager.vibe4d_api_key = new_text
+            except Exception as e:
+                logger.error(f"Error handling API key change: {e}")
+
+        def _handle_save_api_key(self):
+            """Save and validate API key."""
+            try:
+                context = bpy.context
+                api_key_input = self.components.get('api_key_input')
+                if not api_key_input:
+                    logger.error("API key input component not found")
+                    return
+
+                # Get the actual API key from window manager (stored when user types)
+                api_key = getattr(context.window_manager, 'vibe4d_api_key', '')
+                
+                # If we have a masked key (starts with •), try to get the real one from storage
+                if not api_key or api_key.startswith('•'):
+                    from ....utils.storage import secure_storage
+                    stored_key = secure_storage.load_api_key()
+                    if stored_key:
+                        api_key = stored_key
+                    else:
+                        # User is entering a new key - get from input
+                        input_text = api_key_input.get_text() if hasattr(api_key_input, 'get_text') else ""
+                        if input_text and not input_text.startswith('•'):
+                            api_key = input_text
+                        else:
+                            logger.warning("Cannot save: API key appears to be masked. Please enter the full key.")
+                            return
+
+                if not api_key or len(api_key.strip()) < 10:
+                    logger.warning("API key too short or empty")
+                    return
+
+                # Validate API key
+                from ....api.openrouter_client import openrouter_client
+                is_valid, error_msg = openrouter_client.validate_api_key(api_key)
+
+                # Save to storage
+                from ....utils.storage import secure_storage
+                if secure_storage.save_api_key(api_key):
+                    context.window_manager.vibe4d_api_key = api_key
+                    context.window_manager.vibe4d_api_key_valid = is_valid
+
+                    # Update status label
+                    status_label = self.components.get('status_label')
+                    if status_label:
+                        if is_valid:
+                            status_label.set_text("✓ Valid")
+                            status_label.style.text_color = ENABLED_TEXT_COLOR
+                        else:
+                            status_label.set_text(f"✗ Invalid: {error_msg[:30]}")
+                            status_label.style.text_color = DISABLED_TEXT_COLOR
+
+                    # Update input to show masked version
+                    if api_key_input:
+                        masked_key = "•" * (len(api_key) - 4) + api_key[-4:] if len(api_key) > 4 else "•" * len(api_key)
+                        api_key_input.set_text(masked_key)
+
+                    logger.info("API key saved successfully")
+                else:
+                    logger.error("Failed to save API key to storage")
+
+            except Exception as e:
+                logger.error(f"Error saving API key: {e}")
+                import traceback
+                logger.error(traceback.format_exc())
+
+        def _handle_open_openrouter(self, segment):
+            """Open OpenRouter website to get API key."""
+            try:
+                import webbrowser
+                webbrowser.open("https://openrouter.ai/keys")
+            except Exception as e:
+                logger.error(f"Error opening OpenRouter: {e}")
+
         def _handle_link_hover_start(self, segment):
 
             pass
@@ -1020,11 +1109,7 @@ class SettingsView(BaseView):
                             logger.info(
                             )
 
-                            try:
-                                from ....auth.manager import auth_manager
-                                auth_manager.save_auth_state(context)
-                            except Exception as e:
-                                logger.debug(f"Could not save auth state: {e}")
+                            # Auth removed - no need to save auth state
 
                             if self.refresh_callback:
                                 self.refresh_callback()
