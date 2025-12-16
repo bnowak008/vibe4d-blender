@@ -3,10 +3,10 @@ Tools API module for Vibe4D addon.
 
 Provides Python API functions that can be called directly from Blender's Python console
 or scripts. Allows calling tools like:
-- vibe4d.query("SELECT * FROM objects")
 - vibe4d.execute("bpy.ops.mesh.primitive_cube_add()")
-- vibe4d.scene_graph()
-- vibe4d.render_settings(["engine", "resolution_x"])
+- vibe4d.scene_context()
+- vibe4d.list_objects(type_filter="MESH")
+- vibe4d.get_object("Cube")
 """
 
 import bpy 
@@ -19,41 +19,6 @@ from ..engine .tools import tools_manager
 def _get_context ():
     """Get current Blender context."""
     return bpy .context 
-
-
-def query (expr :str ,limit :int =8192 ,format_type :str ="json")->Dict [str ,Any ]:
-    """
-    Query scene data using SQL-like expressions.
-    
-    Args:
-        expr: SQL-like query expression
-        limit: Maximum number of results to return
-        format_type: Output format ("csv", "json", "table")
-        
-    Returns:
-        Dictionary containing query results
-        
-    Example:
-        >>> import vibe4d
-        >>> result = vibe4d.query("SELECT name, type FROM objects WHERE type = 'MESH'")
-        >>> print(result)
-    """
-    try :
-        context =_get_context ()
-        success ,result =tools_manager .handle_tool_call ("query",{
-        "expr":expr ,
-        "limit":limit ,
-        "format":format_type 
-        },context )
-
-        if success :
-            return result 
-        else :
-            raise RuntimeError (f"Query failed: {result}")
-
-    except Exception as e :
-        logger .error (f"Query API error: {str(e)}")
-        raise 
 
 
 def execute (code :str )->str :
@@ -112,43 +77,6 @@ def scene_context ()->Dict [str ,Any ]:
     except Exception as e :
         logger .error (f"Scene context API error: {str(e)}")
         raise 
-
-
-def get_query_formats ()->Dict [str ,str ]:
-    """
-    Get available query output formats.
-    
-    Returns:
-        Dictionary of format names and descriptions
-    """
-    return {
-    "csv":"Comma-separated values format",
-    "json":"JSON format with structured data",
-    "table":"Human-readable table format"
-    }
-
-
-def table_counts ()->Dict [str ,int ]:
-    """
-    Get counts of available data tables for querying.
-    
-    Returns:
-        Dictionary of table names and their row counts
-    """
-    try :
-        context =_get_context ()
-        from ..engine .query import scene_query_engine 
-        result =scene_query_engine .get_all_table_counts (context )
-
-
-        if result .get ("status")=="success":
-            return result ["table_counts"]
-        else :
-            logger .error (f"Table counts error: {result.get('error', 'Unknown error')}")
-            return {}
-    except Exception as e :
-        logger .error (f"Table counts API error: {str(e)}")
-        return {}
 
 
 def viewport (shading_mode :str =None )->Dict [str ,Any ]:
@@ -513,6 +441,331 @@ def list_active_renders ()->Dict [str ,Any ]:
 
     except Exception as e :
         logger .error (f"List active renders API error: {str(e)}")
+        raise 
+
+
+def list_objects (
+type_filter :Optional [str ]=None ,
+selected_only :bool =False ,
+visible_only :bool =False ,
+collection :Optional [str ]=None ,
+limit :int =50 
+)->Dict [str ,Any ]:
+    """
+    List scene objects with optional filters.
+    
+    Args:
+        type_filter: Filter by object type (MESH, LIGHT, CAMERA, etc.)
+        selected_only: Only return selected objects
+        visible_only: Only return visible objects
+        collection: Filter by collection name
+        limit: Maximum number of objects to return (default 50, max 200)
+        
+    Returns:
+        Dictionary containing:
+        - objects: List of object data dictionaries
+        - count: Total number of objects in scene
+        - filtered_count: Number of objects matching filters
+        - truncated: True if results exceeded limit
+        
+    Example:
+        >>> import vibe4d
+        >>> # List all mesh objects
+        >>> result = vibe4d.list_objects(type_filter="MESH")
+        >>> print(f"Found {result['filtered_count']} mesh objects")
+        >>> 
+        >>> # List selected objects
+        >>> result = vibe4d.list_objects(selected_only=True)
+        >>> 
+        >>> # List objects in a collection
+        >>> result = vibe4d.list_objects(collection="MyCollection")
+    """
+    try :
+        context =_get_context ()
+        arguments ={}
+        if type_filter :
+            arguments ["type_filter"]=type_filter 
+        if selected_only :
+            arguments ["selected_only"]=selected_only 
+        if visible_only :
+            arguments ["visible_only"]=visible_only 
+        if collection :
+            arguments ["collection"]=collection 
+        if limit :
+            arguments ["limit"]=limit 
+
+        from ..engine .tools import tools_manager 
+        success ,result =tools_manager .handle_tool_call ("list_objects",arguments ,context )
+
+        if success :
+            return result ["result"]
+        else :
+            raise RuntimeError (f"List objects failed: {result['result']}")
+
+    except Exception as e :
+        logger .error (f"List objects API error: {str(e)}")
+        raise 
+
+
+def get_object (name :str )->Dict [str ,Any ]:
+    """
+    Get detailed object information by name.
+    
+    Args:
+        name: Name of the object to get details for
+        
+    Returns:
+        Dictionary containing comprehensive object data:
+        - name, type, location, rotation, scale
+        - visible, selected, active state
+        - parent, children, collections
+        - modifiers with parameters
+        - constraints with parameters
+        - materials
+        - type-specific data (mesh stats, light settings, etc.)
+        
+    Example:
+        >>> import vibe4d
+        >>> # Get details about a specific object
+        >>> obj = vibe4d.get_object("Cube")
+        >>> print(f"Object type: {obj['type']}")
+        >>> print(f"Modifiers: {len(obj['modifiers'])}")
+        >>> print(f"Vertices: {obj['data'].get('vertices', 0)}")
+    """
+    try :
+        context =_get_context ()
+        from ..engine .tools import tools_manager 
+        success ,result =tools_manager .handle_tool_call ("get_object",{
+        "name":name 
+        },context )
+
+        if success :
+            return result ["result"]
+        else :
+            raise RuntimeError (f"Get object failed: {result['result']}")
+
+    except Exception as e :
+        logger .error (f"Get object API error: {str(e)}")
+        raise
+
+
+def list_materials (
+in_use_only :bool =False ,
+limit :int =50 
+)->Dict [str ,Any ]:
+    """
+    List all materials in the scene with basic info.
+    
+    Args:
+        in_use_only: Only return materials that are used by objects
+        limit: Maximum number of materials to return (default 50, max 200)
+        
+    Returns:
+        Dictionary containing:
+        - materials: List of material data dictionaries
+        - count: Total number of materials in scene
+        - filtered_count: Number of materials returned
+        - truncated: True if results exceeded limit
+        
+    Example:
+        >>> import vibe4d
+        >>> # List all materials
+        >>> result = vibe4d.list_materials()
+        >>> print(f"Found {result['count']} materials")
+        >>> 
+        >>> # List only materials in use
+        >>> result = vibe4d.list_materials(in_use_only=True)
+        >>> 
+        >>> # List with custom limit
+        >>> result = vibe4d.list_materials(limit=100)
+    """
+    try :
+        context =_get_context ()
+        arguments ={}
+        if in_use_only :
+            arguments ["in_use_only"]=in_use_only 
+        if limit :
+            arguments ["limit"]=limit 
+
+        from ..engine .tools import tools_manager 
+        success ,result =tools_manager .handle_tool_call ("list_materials",arguments ,context )
+
+        if success :
+            return result ["result"]
+        else :
+            raise RuntimeError (f"List materials failed: {result['result']}")
+
+    except Exception as e :
+        logger .error (f"List materials API error: {str(e)}")
+        raise 
+
+
+def get_material (name :str )->Dict [str ,Any ]:
+    """
+    Get detailed material information by name.
+    
+    Args:
+        name: Name of the material to get details for
+        
+    Returns:
+        Dictionary containing comprehensive material data:
+        - name, use_nodes, users, blend_method, shadow_method
+        - properties: diffuse_color, metallic, roughness, specular_intensity
+        - node_tree: Node tree structure with nodes and connections (if use_nodes=True)
+        - used_by: List of object names using this material
+        
+    Example:
+        >>> import vibe4d
+        >>> # Get details about a specific material
+        >>> mat = vibe4d.get_material("Metal")
+        >>> print(f"Uses nodes: {mat['use_nodes']}")
+        >>> print(f"Used by: {mat.get('used_by', [])}")
+        >>> if mat.get('node_tree'):
+        >>>     print(f"Node tree has {len(mat['node_tree']['nodes'])} nodes")
+    """
+    try :
+        context =_get_context ()
+        from ..engine .tools import tools_manager 
+        success ,result =tools_manager .handle_tool_call ("get_material",{
+        "name":name 
+        },context )
+
+        if success :
+            return result ["result"]
+        else :
+            raise RuntimeError (f"Get material failed: {result['result']}")
+
+    except Exception as e :
+        logger .error (f"Get material API error: {str(e)}")
+        raise 
+
+
+def scene_hierarchy (
+include_hidden :bool =False ,
+root_object :Optional [str ]=None ,
+root_collection :Optional [str ]=None ,
+max_depth :int =10 
+)->Dict [str ,Any ]:
+    """
+    Get scene hierarchy of collections and objects.
+    
+    Args:
+        include_hidden: Include hidden collections and objects
+        root_object: Focus on hierarchy starting from this object
+        root_collection: Focus on hierarchy starting from this collection
+        max_depth: Maximum nesting depth to include (default 10)
+        
+    Returns:
+        Dictionary containing:
+        - collections: Collection hierarchy tree
+        - object_hierarchy: Object parent-child hierarchy tree
+        - orphan_objects: Objects not in any collection
+        - stats: Statistics about the scene
+        
+    Example:
+        >>> import vibe4d
+        >>> # Get full scene hierarchy
+        >>> hierarchy = vibe4d.scene_hierarchy()
+        >>> print(f"Total objects: {hierarchy['stats']['total_objects']}")
+        >>> 
+        >>> # Get hierarchy starting from a specific object
+        >>> hierarchy = vibe4d.scene_hierarchy(root_object="Armature")
+        >>> 
+        >>> # Get hierarchy starting from a collection
+        >>> hierarchy = vibe4d.scene_hierarchy(root_collection="Characters")
+    """
+    try :
+        context =_get_context ()
+        arguments ={}
+        if include_hidden :
+            arguments ["include_hidden"]=include_hidden
+        if root_object :
+            arguments ["root_object"]=root_object
+        if root_collection :
+            arguments ["root_collection"]=root_collection
+        if max_depth :
+            arguments ["max_depth"]=max_depth
+
+        from ..engine .tools import tools_manager 
+        success ,result =tools_manager .handle_tool_call ("scene_hierarchy",arguments ,context )
+
+        if success :
+            return result ["result"]
+        else :
+            raise RuntimeError (f"Scene hierarchy failed: {result['result']}")
+
+    except Exception as e :
+        logger .error (f"Scene hierarchy API error: {str(e)}")
+        raise 
+
+
+def find_related (
+material :Optional [str ]=None ,
+collection :Optional [str ]=None ,
+parent :Optional [str ]=None ,
+modifier_type :Optional [str ]=None ,
+constraint_target :Optional [str ]=None ,
+limit :int =50 
+)->Dict [str ,Any ]:
+    """
+    Find objects by relationship.
+    
+    Args:
+        material: Find objects using this material
+        collection: Find objects in this collection
+        parent: Find children of this object
+        modifier_type: Find objects with this modifier type (e.g., SUBSURF, MIRROR)
+        constraint_target: Find objects with constraints targeting this object
+        limit: Maximum results to return (default 50)
+        
+    Returns:
+        Dictionary containing:
+        - query: The query parameters used
+        - results: List of matching objects with name and type
+        - count: Number of results
+        - truncated: True if results exceeded limit
+        
+    Example:
+        >>> import vibe4d
+        >>> # Find objects using a material
+        >>> result = vibe4d.find_related(material="Metal")
+        >>> print(f"Found {result['count']} objects using Metal material")
+        >>> 
+        >>> # Find objects in a collection
+        >>> result = vibe4d.find_related(collection="Props")
+        >>> 
+        >>> # Find children of an object
+        >>> result = vibe4d.find_related(parent="Armature")
+        >>> 
+        >>> # Find objects with a modifier
+        >>> result = vibe4d.find_related(modifier_type="SUBSURF")
+    """
+    try :
+        context =_get_context ()
+        arguments ={}
+        if material :
+            arguments ["material"]=material
+        if collection :
+            arguments ["collection"]=collection
+        if parent :
+            arguments ["parent"]=parent
+        if modifier_type :
+            arguments ["modifier_type"]=modifier_type
+        if constraint_target :
+            arguments ["constraint_target"]=constraint_target
+        if limit :
+            arguments ["limit"]=limit
+
+        from ..engine .tools import tools_manager 
+        success ,result =tools_manager .handle_tool_call ("find_related",arguments ,context )
+
+        if success :
+            return result ["result"]
+        else :
+            raise RuntimeError (f"Find related failed: {result['result']}")
+
+    except Exception as e :
+        logger .error (f"Find related API error: {str(e)}")
         raise 
 
 

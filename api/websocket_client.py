@@ -318,30 +318,6 @@ class LLMWebSocketClient :
 
 
 
-            try :
-                from ..ui .advanced .manager import ui_manager 
-
-
-                tool_call_data ={
-                'call_id':call_id ,
-                'tool_name':tool_name ,
-                'arguments':arguments_json 
-                }
-                ui_manager .handle_external_tool_call (tool_call_data )
-
-
-                if self .response .output_content or self .response .message_id :
-                    ui_manager ._track_assistant_message (
-                    self .response .message_id or f"msg_{int(time.time() * 1000)}",
-                    self .response .output_content or ""
-                    )
-
-                logger .debug (f"🔗 Used centralized tracking for tool call: {tool_name}")
-
-            except Exception as e :
-                logger .warning (f"Failed to use centralized tool call tracking: {str(e)}")
-
-                logger .info ("❌ Fallback tool call history saving is disabled - using centralized tracking only")
 
 
             def execute_on_main_thread ():
@@ -448,27 +424,6 @@ class LLMWebSocketClient :
                     self .response .tool_call_completed =True 
 
 
-                    try :
-                        from ..ui .advanced .manager import ui_manager 
-
-
-                        image_data =backend_result .get ("_image_data")
-
-
-                        tool_response_data ={
-                        'call_id':call_id ,
-                        'content':json .dumps (backend_result ),
-                        'success':backend_result .get ("status")=="success",
-                        'ui_message':ui_status_message ,
-                        'original_result':backend_result ,
-                        'image_data':image_data 
-                        }
-                        ui_manager .handle_external_tool_response (tool_response_data )
-
-                        logger .debug (f"🔗 Used centralized tracking for tool response: {call_id}")
-
-                    except Exception as e :
-                        logger .warning (f"Failed to use centralized tool response tracking: {str(e)}")
 
 
                     if "_image_data"in backend_result :

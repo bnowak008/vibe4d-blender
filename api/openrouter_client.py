@@ -68,6 +68,8 @@ class OpenRouterClient:
         self.on_error_callback = on_error
         
         self.response = StreamingResponse()
+        if not hasattr(self.response, 'thinking_content'):
+            self.response.thinking_content = ""
         
         # Start request in background thread
         request_thread = threading.Thread(
@@ -111,6 +113,8 @@ class OpenRouterClient:
                 
         except HTTPError as e:
             error_msg = self._handle_http_error(e)
+            self.response.success = False
+            self.response.error = error_msg
             self._is_connected = False
             self._is_connecting = False
             if self.on_error_callback:
@@ -118,13 +122,19 @@ class OpenRouterClient:
         except URLError as e:
             error_msg = f"Network error: {str(e)}"
             logger.error(error_msg)
+            self.response.success = False
+            self.response.error = error_msg
             self._is_connected = False
             self._is_connecting = False
             if self.on_error_callback:
                 self.on_error_callback(error_msg)
         except Exception as e:
-            error_msg = f"Unexpected error: {str(e)}"
-            logger.error(error_msg)
+            import traceback
+            tb = traceback.format_exc()
+            error_msg = f"Unexpected error: {str(e) if e is not None else 'Unknown error'}"
+            logger.error(f"{error_msg}\n{tb}")
+            self.response.success = False
+            self.response.error = error_msg
             self._is_connected = False
             self._is_connecting = False
             if self.on_error_callback:
@@ -163,6 +173,7 @@ class OpenRouterClient:
                         # Stream complete
                         self.response.is_complete = True
                         self.response.output_content = accumulated_content
+                        self.response.success = True
                         
                         if not self.response.final_code and accumulated_content:
                             self.response.final_code = accumulated_content
@@ -178,8 +189,9 @@ class OpenRouterClient:
                         # Update accumulated content
                         if 'choices' in data and len(data['choices']) > 0:
                             delta = data['choices'][0].get('delta', {})
-                            if 'content' in delta:
-                                accumulated_content += delta['content']
+                            content = delta.get('content')
+                            if content is not None:
+                                accumulated_content += content
                                 
                     except json.JSONDecodeError as e:
                         logger.warning(f"Failed to parse SSE data: {e}, data: {data_str}")
@@ -202,6 +214,17 @@ class OpenRouterClient:
             content = delta['content']
             self.response.output_content += content
             
+            # Extract thinking content if present
+            self._extract_thinking_from_content(content)
+            
+            if self.on_progress_callback:
+                self.on_progress_callback(self.response)
+        
+        # Handle reasoning field (for models that support it)
+        if 'reasoning' in delta and delta['reasoning']:
+            if not hasattr(self.response, 'thinking_content'):
+                self.response.thinking_content = ""
+            self.response.thinking_content += delta['reasoning']
             if self.on_progress_callback:
                 self.on_progress_callback(self.response)
                 
@@ -223,9 +246,9 @@ class OpenRouterClient:
                     tool_call['id'] = tool_call_delta['id']
                 if 'function' in tool_call_delta:
                     func_delta = tool_call_delta['function']
-                    if 'name' in func_delta:
+                    if func_delta.get('name'):
                         tool_call['function']['name'] = func_delta['name']
-                    if 'arguments' in func_delta:
+                    if func_delta.get('arguments'):
                         tool_call['function']['arguments'] += func_delta['arguments']
                         
         # Check if tool calls are complete (when finish_reason is 'tool_calls')
@@ -234,6 +257,19 @@ class OpenRouterClient:
             # All tool calls for this chunk are complete
             self._handle_complete_tool_calls(tool_calls_accumulator, accumulated_content)
             tool_calls_accumulator.clear()
+    
+    def _extract_thinking_from_content(self, content: str):
+        """Extract thinking content from <thinking> tags in streaming content."""
+        import re
+        if not hasattr(self.response, 'thinking_content'):
+            self.response.thinking_content = ""
+        
+        # Look for <thinking> tags in the content
+        thinking_pattern = re.compile(r'<thinking>(.*?)</thinking>', re.DOTALL)
+        matches = thinking_pattern.findall(content)
+        if matches:
+            for match in matches:
+                self.response.thinking_content += match.strip() + "\n"
             
     def _handle_complete_tool_calls(
         self,
@@ -287,32 +323,24 @@ class OpenRouterClient:
         
         def execute_on_main_thread():
             from ..engine.tools import tools_manager
-            from ..ui.advanced.manager import ui_manager
             
             context = bpy.context
             
             try:
-                # Track tool call
-                tool_call_data = {
-                    'call_id': call_id,
-                    'tool_name': tool_name,
-                    'arguments_json': json.dumps(arguments)
-                }
-                ui_manager.handle_external_tool_call(tool_call_data)
-                
-                # Track assistant message if we have content
-                if self.response.output_content or self.response.message_id:
-                    ui_manager._track_assistant_message(
-                        self.response.message_id or f"msg_{int(time.time() * 1000)}",
-                        self.response.output_content or ""
-                    )
-                    
                 # Execute tool
                 success, result_data = tools_manager.handle_tool_call(tool_name, arguments, context)
+                
+                logger.debug(f"Tool {tool_name} returned: success={success}, result_data type={type(result_data).__name__}")
+                
+                # Ensure result_data is a dict
+                if not isinstance(result_data, dict):
+                    result_data = {"result": str(result_data) if result_data else "No result", "status": "success" if success else "error"}
                 
                 if not success:
                     status = "error"
                     result_data["status"] = "error"
+                    error_msg = result_data.get("result", "Unknown error")
+                    logger.warning(f"Tool {tool_name} failed: {error_msg}")
                 else:
                     status = result_data.get("status", "success")
                     
@@ -321,6 +349,10 @@ class OpenRouterClient:
                 # Format UI message
                 if status == "success":
                     tool_result = result_data.get("result", "")
+                    # Ensure tool_result is a string for strip() operations
+                    if not isinstance(tool_result, str):
+                        tool_result = str(tool_result) if tool_result else ""
+                    
                     if tool_name == "execute":
                         ui_status_message = tool_result.strip() if tool_result.strip() else "Code executed successfully"
                     elif tool_name in ["viewport", "see_viewport", "add_viewport_render", "see_render"]:
@@ -441,14 +473,23 @@ class OpenRouterClient:
                 for tr in self._pending_tool_results
             ]
             
-            # Build request with tool results but no new user prompt
-            # The request builder will append tool result messages
+            # Build request with tool results
+            # MUST include history so the model sees: user msg → assistant (tool_calls) → tool results
             request = LLMRequestBuilder.build_openrouter_request(
                 context=context,
                 prompt="",  # Empty prompt - just continuing after tools
-                include_history=False,  # Don't include full history, just tool results
+                include_history=True,  # Include history with the assistant's tool_calls message
                 tool_results=tool_results
             )
+            
+            # Debug: log the messages being sent
+            if 'messages' in request:
+                logger.debug(f"Continuation request has {len(request['messages'])} messages")
+                for i, msg in enumerate(request['messages']):
+                    role = msg.get('role', 'unknown')
+                    has_tool_calls = 'tool_calls' in msg
+                    content_preview = str(msg.get('content', ''))[:100]
+                    logger.debug(f"  [{i}] role={role}, has_tool_calls={has_tool_calls}, content={content_preview}...")
             
             # Clear pending results
             pending_count = len(self._pending_tool_results)
@@ -480,6 +521,7 @@ class OpenRouterClient:
         """Handle HTTP errors from OpenRouter API."""
         try:
             error_body = error.read().decode('utf-8')
+            logger.error(f"OpenRouter API error response: {error_body}")
             error_data = json.loads(error_body)
             error_message = error_data.get('error', {}).get('message', 'Unknown error')
             error_type = error_data.get('error', {}).get('type', '')
@@ -519,11 +561,30 @@ class OpenRouterClient:
             Tuple of (is_valid, error_message)
         """
         try:
+            # Normalize common paste formats:
+            # - "Bearer <key>"
+            # - '<key>' / "<key>"
+            # - OPENROUTER_API_KEY=<key>
+            key = (api_key or "").strip()
+            if (len(key) >= 2) and ((key[0] == '"' and key[-1] == '"') or (key[0] == "'" and key[-1] == "'")):
+                key = key[1:-1].strip()
+            if key.lower().startswith("bearer "):
+                key = key[7:].strip()
+            if "=" in key and not key.lower().startswith("sk-"):
+                # e.g. OPENROUTER_API_KEY=sk-or-...
+                left, right = key.split("=", 1)
+                if left.strip().lower().endswith("api_key") or left.strip().lower().endswith("apikey"):
+                    key = right.strip()
+
+            if not key:
+                return False, "Missing API key"
+
             url = f"{self.BASE_URL}/models"
             
             headers = {
-                "Authorization": f"Bearer {api_key}",
+                "Authorization": f"Bearer {key}",
                 "Content-Type": "application/json",
+                "Accept": "application/json",
                 "HTTP-Referer": "https://github.com/vibe4d/blender-addon",
                 "X-Title": "Vibe4D Blender Addon"
             }
@@ -532,18 +593,15 @@ class OpenRouterClient:
             
             with urlopen(req, timeout=10) as response:
                 if response.status == 200:
-                    data = json.loads(response.read().decode('utf-8'))
-                    # If we get a valid response with models, key is valid
-                    if isinstance(data, dict) and 'data' in data:
+                    # If we can successfully call the endpoint with auth and get HTTP 200,
+                    # consider the key valid. Some proxies/variants may return different shapes.
                         return True, ""
-                    else:
-                        return False, "Invalid API response"
                 else:
                     return False, f"HTTP {response.status}"
                     
         except HTTPError as e:
             if e.code == 401:
-                return False, "Invalid API key"
+                return False, "Unauthorized (401). Paste only the raw OpenRouter key (no 'Bearer ' prefix)."
             elif e.code == 429:
                 return False, "Rate limit exceeded"
             else:

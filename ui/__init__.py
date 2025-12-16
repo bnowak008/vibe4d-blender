@@ -1,24 +1,25 @@
 import bpy
 
-from . import advanced
+from . import panels
+from . import viewport_button
 from .properties import register_properties, unregister_properties
 
 classes = []
 
-__all__ = ['classes', 'advanced', 'register_properties', 'unregister_properties']
+__all__ = ['classes', 'register_properties', 'unregister_properties']
 
 
 def register():
     """Register UI module."""
 
     register_properties()
-
-    advanced.register()
+    panels.register()
+    viewport_button.register()
 
 
 def unregister():
     """Unregister UI module."""
 
-    advanced.unregister()
-
+    viewport_button.unregister()
+    panels.unregister()
     unregister_properties()

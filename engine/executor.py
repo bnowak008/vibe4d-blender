@@ -12,6 +12,7 @@ from typing import Dict ,Any ,Optional ,Tuple ,List
 from contextlib import contextmanager 
 
 from ..utils .logger import logger 
+from ..utils .error_learning import error_learning
 from .script_guard import script_guard 
 
 
@@ -171,8 +172,39 @@ class CodeExecutor :
 
                 sys .stdout =print_capture 
 
-
-                exec (self .execution_state .execution_content ,safe_globals ,safe_locals )
+                viewport_area = None
+                viewport_region = None
+                viewport_space = None
+                for area in context.screen.areas:
+                    if area.type == 'VIEW_3D':
+                        for region in area.regions:
+                            if region.type == 'WINDOW':
+                                viewport_area = area
+                                viewport_region = region
+                                for space in area.spaces:
+                                    if space.type == 'VIEW_3D':
+                                        viewport_space = space
+                                        break
+                                break
+                        if viewport_area:
+                            break
+                
+                if viewport_area and viewport_region:
+                    override_kwargs = {
+                        'scene': context.scene,
+                        'area': viewport_area,
+                        'region': viewport_region,
+                        'window': context.window,
+                        'view_layer': context.view_layer,
+                    }
+                    if viewport_space:
+                        override_kwargs['space_data'] = viewport_space
+                    
+                    with bpy.context.temp_override(**override_kwargs):
+                        exec (self .execution_state .execution_content ,safe_globals ,safe_locals )
+                else:
+                    logger .warning ("No 3D viewport found, executing without context override")
+                    exec (self .execution_state .execution_content ,safe_globals ,safe_locals )
 
             finally :
 
@@ -401,18 +433,33 @@ class CodeExecutor :
             context .scene .frame_current =scene_state ['frame_current']
 
 
-            bpy .ops .object .select_all (action ='DESELECT')
+            for obj in bpy .data .objects :
+                try :
+                    obj .select_set (False )
+                except Exception :
+                    pass
             for obj_name in scene_state ['selected_objects']:
                 if obj_name in bpy .data .objects :
-                    bpy .data .objects [obj_name ].select_set (True )
+                    try :
+                        bpy .data .objects [obj_name ].select_set (True )
+                    except Exception :
+                        pass
 
 
             if scene_state ['active_object']and scene_state ['active_object']in bpy .data .objects :
-                context .view_layer .objects .active =bpy .data .objects [scene_state ['active_object']]
+                try :
+                    context .view_layer .objects .active =bpy .data .objects [scene_state ['active_object']]
+                except Exception :
+                    pass
 
 
             context .view_layer .update ()
-            bpy .ops .wm .redraw_timer (type ='DRAW_WIN_SWAP',iterations =1 )
+            
+            try :
+                for area in context .screen .areas :
+                    area .tag_redraw ()
+            except Exception :
+                pass
 
 
             try :
@@ -521,6 +568,8 @@ class CodeExecutor :
 
             clean_error_msg =self ._extract_clean_error_message (error_msg )
 
+            code_snippet = self.execution_state.execution_content[:200] if self.execution_state.execution_content else ""
+            error_learning.record_error(error_msg, code_snippet)
 
             logger .info ("Rolling back changes due to execution error")
             rollback_success =self ._rollback_changes (context )

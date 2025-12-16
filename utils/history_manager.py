@@ -35,16 +35,7 @@ class HistoryManager:
                 return
 
             if text is None:
-
-                try:
-
-                    from ..ui.advanced.manager import ui_manager
-                    if ui_manager and ui_manager.factory:
-                        text = ui_manager.factory.get_send_text()
-                    else:
-                        text = ""
-                except:
-                    text = ""
+                text = ""
 
             self._unsent_text_per_chat[chat_id] = text
 
@@ -66,27 +57,10 @@ class HistoryManager:
                 return
 
             saved_text = self._unsent_text_per_chat.get(chat_id, "")
+            context.scene.vibe4d_current_text_input = saved_text
 
-            try:
-
-                from ..ui.advanced.manager import ui_manager
-                if ui_manager and ui_manager.factory:
-
-                    current_view = ui_manager.factory.views.get(ui_manager.factory.current_view)
-                    if current_view and hasattr(current_view, 'components'):
-                        text_input = current_view.components.get('text_input')
-                        if text_input and hasattr(text_input, 'set_text'):
-                            text_input.set_text(saved_text)
-
-                context.scene.vibe4d_current_text_input = saved_text
-
-                logger.debug(
-                    f"Restored unsent text for chat {chat_id}: '{saved_text[:50]}...' ({len(saved_text)} chars)")
-
-            except Exception as e:
-                logger.warning(f"Failed to restore unsent text to UI: {str(e)}")
-
-                context.scene.vibe4d_current_text_input = saved_text
+            logger.debug(
+                f"Restored unsent text for chat {chat_id}: '{saved_text[:50]}...' ({len(saved_text)} chars)")
 
         except Exception as e:
             logger.error(f"Failed to restore unsent text: {str(e)}")
@@ -128,17 +102,6 @@ class HistoryManager:
             context.scene.vibe4d_current_text_input = ""
 
             self.clear_unsent_text(context, chat_id)
-
-            try:
-                from ..ui.advanced.manager import ui_manager
-                if ui_manager and ui_manager.factory:
-                    current_view = ui_manager.factory.views.get(ui_manager.factory.current_view)
-                    if current_view and hasattr(current_view, 'components'):
-                        text_input = current_view.components.get('text_input')
-                        if text_input and hasattr(text_input, 'set_text'):
-                            text_input.set_text("")
-            except Exception as e:
-                logger.debug(f"Could not clear UI text input: {e}")
 
             return chat_id
 
@@ -235,8 +198,14 @@ class HistoryManager:
             indexed_messages = []
             for i, msg in enumerate(chat_messages):
                 if msg.chat_id == chat_id:
+                    # Skip 'error' role messages - they're for UI display only
+                    # OpenRouter only accepts: user, assistant, system, tool
+                    if msg.role not in ("user", "assistant", "system", "tool"):
+                        continue
 
                     has_image = hasattr(msg, 'image_data') and msg.image_data
+                    # Ensure content is never None
+                    content = msg.content if msg.content is not None else ""
 
                     if has_image:
 
@@ -245,7 +214,7 @@ class HistoryManager:
                             "content": [
                                 {
                                     "type": "text",
-                                    "text": msg.content
+                                    "text": content
                                 },
                                 {
                                     "type": "image_url",
@@ -260,7 +229,7 @@ class HistoryManager:
 
                         message_dict = {
                             "role": msg.role,
-                            "content": msg.content
+                            "content": content
                         }
 
                     if msg.role == "assistant" and msg.tool_calls_json:
@@ -271,6 +240,8 @@ class HistoryManager:
 
                     if msg.role == "tool" and hasattr(msg, 'tool_call_id') and msg.tool_call_id:
                         message_dict["tool_call_id"] = msg.tool_call_id
+
+                    message_dict["message_id"] = msg.message_id
 
                     indexed_messages.append((i, message_dict))
 
@@ -312,7 +283,8 @@ class HistoryManager:
                 chats[chat_id]['last_message_time'] = max(chats[chat_id]['last_message_time'], msg.timestamp)
 
                 if msg.role == 'user' and chats[chat_id]['title'] == 'New conversation':
-                    title = msg.content.strip().split('\n')[0]
+                    content = msg.content or ""
+                    title = content.strip().split('\n')[0] if content else "New conversation"
                     if len(title) > 50:
                         title = title[:50] + "..."
                     chats[chat_id]['title'] = title
@@ -475,6 +447,97 @@ class HistoryManager:
             logger.error(f"Failed to add message after tool response: {str(e)}")
             import traceback
             logger.error(traceback.format_exc())
+            return False
+
+    def truncate_from_message(self, context, message_id: str, chat_id: str = None) -> bool:
+        """Truncate all messages after a specific message (by message_id)."""
+        try:
+            if not chat_id:
+                chat_id = self.get_current_chat_id(context)
+
+            if not chat_id:
+                logger.error("No chat ID available for truncation")
+                return False
+
+            chat_messages = context.scene.vibe4d_chat_messages
+
+            target_index = -1
+            for i, msg in enumerate(chat_messages):
+                if msg.chat_id == chat_id and msg.message_id == message_id:
+                    target_index = i
+                    break
+
+            if target_index == -1:
+                logger.warning(f"Message with ID {message_id} not found in chat {chat_id}")
+                return False
+
+            messages_to_remove = []
+            for i in range(len(chat_messages) - 1, target_index, -1):
+                msg = chat_messages[i]
+                if msg.chat_id == chat_id:
+                    messages_to_remove.append(i)
+
+            for i in messages_to_remove:
+                chat_messages.remove(i)
+
+            logger.info(f"Truncated {len(messages_to_remove)} messages after message {message_id} in chat {chat_id}")
+            return True
+
+        except Exception as e:
+            logger.error(f"Failed to truncate from message: {str(e)}")
+            import traceback
+            logger.error(traceback.format_exc())
+            return False
+
+    def get_message_by_id(self, context, message_id: str, chat_id: str = None) -> Dict[str, Any]:
+        """Get a message by its message_id."""
+        try:
+            if not chat_id:
+                chat_id = self.get_current_chat_id(context)
+
+            if not chat_id:
+                return None
+
+            chat_messages = context.scene.vibe4d_chat_messages
+
+            for msg in chat_messages:
+                if msg.chat_id == chat_id and msg.message_id == message_id:
+                    return {
+                        'role': msg.role,
+                        'content': msg.content,
+                        'message_id': msg.message_id,
+                        'timestamp': msg.timestamp
+                    }
+
+            return None
+
+        except Exception as e:
+            logger.error(f"Failed to get message by ID: {str(e)}")
+            return None
+
+    def update_message_content(self, context, message_id: str, new_content: str, chat_id: str = None) -> bool:
+        """Update the content of a message by its message_id."""
+        try:
+            if not chat_id:
+                chat_id = self.get_current_chat_id(context)
+
+            if not chat_id:
+                logger.error("No chat ID available for message update")
+                return False
+
+            chat_messages = context.scene.vibe4d_chat_messages
+
+            for msg in chat_messages:
+                if msg.chat_id == chat_id and msg.message_id == message_id:
+                    msg.content = new_content
+                    logger.info(f"Updated message {message_id} content in chat {chat_id}")
+                    return True
+
+            logger.warning(f"Message with ID {message_id} not found in chat {chat_id}")
+            return False
+
+        except Exception as e:
+            logger.error(f"Failed to update message content: {str(e)}")
             return False
 
 

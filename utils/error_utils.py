@@ -172,15 +172,22 @@ def create_error_context(error_data) -> Dict[str, Any]:
         Enhanced error context
     """
     try:
-        if isinstance(error_data, dict):
+        if error_data is None:
+            # Handle None error_data
+            error_code = 'UNKNOWN'
+            user_message = 'An unexpected error occurred'
+            suggestions = []
+            retryable = True
+            technical_info = ''
+        elif isinstance(error_data, dict):
             error_code = error_data.get('code', 'UNKNOWN')
             user_message = error_data.get('user_message', 'An error occurred')
             suggestions = []
             retryable = error_data.get('retryable', True)
             technical_info = error_data.get('technical_info', '')
         else:
-
-            error_code = str(error_data)
+            # Handle string or other types
+            error_code = str(error_data) if error_data is not None else 'UNKNOWN'
 
             if error_code.lower().startswith('error'):
                 user_message = error_code

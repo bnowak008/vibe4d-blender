@@ -2,21 +2,21 @@ import bpy
 
 from . import auth
 from . import base
+from . import bridge
+from . import debug_console
 from . import execution
 from . import history
 from . import instructions
 from . import keymap
-from . import ui
-from . import viewport_button
 
 classes = []
 classes.extend(base.classes)
 classes.extend(auth.classes)
+classes.extend(bridge.classes)
+# debug_console has its own register/unregister for properties
 classes.extend(instructions.classes)
 classes.extend(execution.classes)
 classes.extend(history.classes)
-classes.extend(ui.classes)
-classes.extend(viewport_button.classes)
 
 __all__ = ['classes']
 
@@ -25,11 +25,17 @@ def register():
     for cls in classes:
         bpy.utils.register_class(cls)
 
+    # Register debug console with its properties
+    debug_console.register()
+    
     keymap.register()
 
 
 def unregister():
     keymap.unregister()
+    
+    # Unregister debug console with its properties
+    debug_console.unregister()
 
     for cls in reversed(classes):
         try:

@@ -136,63 +136,6 @@ class SceneChangeHandler:
             from .history_manager import history_manager
             history_manager.on_scene_change(context)
 
-            try:
-
-                from ..ui.advanced.manager import ui_manager
-
-                if ui_manager.is_ui_active():
-
-                    if hasattr(ui_manager, 'factory') and ui_manager.factory:
-                        current_view = ui_manager.factory.current_view
-
-                        if hasattr(ui_manager.factory, 'views') and ui_manager.factory.views:
-                            from ..ui.advanced.ui_factory import ViewState
-                            main_view = ui_manager.factory.views.get(ViewState.MAIN)
-                            if main_view and hasattr(main_view, 'components'):
-                                message_scrollview = main_view.components.get('message_scrollview')
-                                if message_scrollview:
-                                    message_scrollview.clear_children()
-                                    message_scrollview._update_content_bounds()
-                                    logger.info("Immediately cleared message scrollview for scene switch")
-
-                        def delayed_ui_recreation():
-                            """Delayed UI recreation to ensure scene switch is complete."""
-                            try:
-                                logger.info("Performing delayed UI recreation after scene switch")
-
-                                current_context = bpy.context
-                                if current_context.scene.name == new_scene_name:
-
-                                    ui_manager._recreate_ui_for_view_change(is_view_change=True)
-
-                                    if ui_manager.state.target_area:
-                                        ui_manager.state.target_area.tag_redraw()
-
-                                    logger.info("Successfully recreated UI after scene switch")
-                                else:
-                                    logger.warning(
-                                        f"Scene context mismatch during delayed recreation: expected {new_scene_name}, got {current_context.scene.name}")
-
-                            except Exception as e:
-                                logger.error(f"Error in delayed UI recreation: {str(e)}")
-                                import traceback
-                                logger.error(traceback.format_exc())
-
-                            return None
-
-                        bpy.app.timers.register(delayed_ui_recreation, first_interval=0.1)
-                        logger.info("Scheduled delayed UI recreation for scene switch")
-
-                    else:
-                        logger.warning("Factory not available for UI reload")
-                else:
-                    logger.debug("UI not active, no need to reload")
-
-            except Exception as e:
-                logger.error(f"Failed to reload UI for scene change: {str(e)}")
-                import traceback
-                logger.error(traceback.format_exc())
-
         except Exception as e:
             logger.error(f"Error handling scene switch: {str(e)}")
             import traceback
@@ -248,16 +191,7 @@ class SceneChangeHandler:
             current_scene_name = context.scene.name
 
             if current_scene_name == "Scene" and self._last_scene_name != "Scene":
-
-                try:
-                    from ..ui.advanced.manager import ui_manager
-                    if ui_manager.is_ui_active():
-                        ui_manager._recreate_ui_for_view_change(is_view_change=True)
-                        if ui_manager.state.target_area:
-                            ui_manager.state.target_area.tag_redraw()
-
-                except Exception as e:
-                    logger.error(f"Error recreating UI for new file: {str(e)}")
+                pass
 
             if self._last_scene_name is None:
                 self._last_scene_name = current_scene_name
@@ -279,27 +213,7 @@ class SceneChangeHandler:
         try:
 
             self._file_new_flag = True
-
-            try:
-
-                from ..ui.advanced.manager import ui_manager
-
-                if ui_manager.is_ui_active():
-
-                    if hasattr(ui_manager, 'factory') and ui_manager.factory:
-                        if hasattr(ui_manager.factory, 'views') and ui_manager.factory.views:
-                            from ..ui.advanced.ui_factory import ViewState
-                            main_view = ui_manager.factory.views.get(ViewState.MAIN)
-                            if main_view and hasattr(main_view, 'components'):
-                                message_scrollview = main_view.components.get('message_scrollview')
-                                if message_scrollview:
-                                    message_scrollview.clear_children()
-                                    message_scrollview._update_content_bounds()
-
-                    self._last_scene_name = None
-
-            except Exception as e:
-                logger.error(f"Error clearing UI for file operation: {str(e)}")
+            self._last_scene_name = None
 
         except Exception as e:
             logger.error(f"Error in file load pre handler: {str(e)}")

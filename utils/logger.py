@@ -89,3 +89,11 @@ def setup_vibe4d_logging():
 
 
 setup_vibe4d_logging()
+
+# Install an in-memory log buffer so we can show logs inside Blender UI (Debug Console).
+try:
+    from .log_buffer import install_log_buffer
+    install_log_buffer()
+except Exception:
+    # Never block addon import on debug tooling.
+    pass

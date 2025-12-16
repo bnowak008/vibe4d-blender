@@ -1,6 +1,6 @@
 """
 Essential properties for Vibe4D addon.
-Defines only the core properties needed for the advanced UI and addon functionality.
+Defines core properties needed for the addon functionality.
 """
 
 import bpy

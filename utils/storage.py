@@ -24,6 +24,7 @@ class SecureStorage:
         self.credentials_file = self.config_dir / "credentials.json"
         self.instructions_file = self.config_dir / "instructions.json"
         self.settings_file = self.config_dir / "settings.json"
+        self.openrouter_file = self.config_dir / "openrouter.json"
 
         self.config_dir.mkdir(parents=True, exist_ok=True)
 
@@ -419,6 +420,48 @@ class SecureStorage:
 
         except Exception as e:
             logger.error(f"Failed to clear settings: {str(e)}")
+            return False
+
+    def save_openrouter_api_key(self, api_key: str) -> bool:
+        """Save OpenRouter API key securely."""
+        try:
+            api_key = (api_key or "").strip()
+            if not api_key:
+                logger.error("Refusing to save empty OpenRouter API key")
+                return False
+
+            data = {"openrouter_api_key": api_key}
+            return self._atomic_write(self.openrouter_file, data)
+        except Exception as e:
+            logger.error(f"Failed to save OpenRouter API key: {str(e)}")
+            return False
+
+    def load_openrouter_api_key(self) -> Optional[str]:
+        """Load saved OpenRouter API key."""
+        try:
+            if not self.openrouter_file.exists():
+                return None
+
+            with open(self.openrouter_file, "r") as f:
+                data = json.load(f)
+
+            if not isinstance(data, dict):
+                return None
+
+            api_key = (data.get("openrouter_api_key") or "").strip()
+            return api_key or None
+        except Exception as e:
+            logger.error(f"Failed to load OpenRouter API key: {str(e)}")
+            return None
+
+    def clear_openrouter_api_key(self) -> bool:
+        """Clear saved OpenRouter API key."""
+        try:
+            if self.openrouter_file.exists():
+                self.openrouter_file.unlink()
+            return True
+        except Exception as e:
+            logger.error(f"Failed to clear OpenRouter API key: {str(e)}")
             return False
 
 
