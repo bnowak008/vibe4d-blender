@@ -223,6 +223,26 @@ class CodeExecutor :
 
             error_msg =str (e )
             error_traceback =traceback .format_exc ()
+            
+            # Try to extract line number from traceback for better error reporting
+            error_line = None
+            error_line_code = None
+            if hasattr(e, '__traceback__') and e.__traceback__:
+                try:
+                    tb = e.__traceback__
+                    while tb.tb_next:
+                        tb = tb.tb_next
+                    if tb.tb_lineno:
+                        error_line = tb.tb_lineno
+                        # Get the actual line of code that failed
+                        if self.execution_state.execution_content:
+                            lines = self.execution_state.execution_content.split('\n')
+                            if error_line <= len(lines):
+                                error_line_code = lines[error_line - 1].strip()
+                                if error_line_code:
+                                    error_msg += f"\n\nFailed at line {error_line}: {error_line_code}"
+                except Exception:
+                    pass
 
 
             self .execution_state .error_info ={
@@ -659,7 +679,22 @@ class CodeExecutor :
 
             elif "nameerror"in clean_msg .lower ()or "name error"in clean_msg .lower ():
                 enhanced_msg +="\n\n**Issue:** Variable or function name not defined."
-                enhanced_msg +="\n**Solution:** Make sure all variables and functions are properly defined before use."
+                if "listcomp" in clean_msg.lower() or "list comprehension" in clean_msg.lower() or "<listcomp>" in clean_msg.lower():
+                    enhanced_msg +="\n**Specific Issue:** Variable used in list comprehension is not defined in the outer scope."
+                    # Check if the error message includes the failing code
+                    if "obj" in clean_msg.lower() and ("matrix_world" in clean_msg.lower() or "vertices" in clean_msg.lower() or "mesh" in clean_msg.lower()):
+                        enhanced_msg +="\n**Common Pattern:** You're trying to use `obj` in a list comprehension, but `obj` needs to be defined first."
+                        enhanced_msg +="\n**Example Fix:** Instead of `[obj.matrix_world @ v.co for v in mesh.vertices]`, use:"
+                        enhanced_msg +="\n```python"
+                        enhanced_msg +="\nfor obj in bpy.data.objects:"
+                        enhanced_msg +="\n    if obj.type == 'MESH':"
+                        enhanced_msg +="\n        mesh = obj.data"
+                        enhanced_msg +="\n        vertices = [obj.matrix_world @ v.co for v in mesh.vertices]"
+                        enhanced_msg +="\n```"
+                    else:
+                        enhanced_msg +="\n**Solution:** Define the variable before the list comprehension, or use it directly in the comprehension: `[expr for item in collection]` where `item` is the loop variable."
+                else:
+                    enhanced_msg +="\n**Solution:** Make sure all variables and functions are properly defined before use. Check for typos in variable names."
 
             elif "syntaxerror"in clean_msg .lower ()or "syntax error"in clean_msg .lower ():
                 enhanced_msg +="\n\n**Issue:** Python syntax error in the generated code."

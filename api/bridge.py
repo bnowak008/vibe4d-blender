@@ -299,6 +299,157 @@ class BridgeRequestHandler(http.server.BaseHTTPRequestHandler):
                 except queue.Empty:
                     return {'status': 'error', 'result': 'Instruction save timeout'}
 
+            elif command == 'create_snapshot':
+                message_id = args.get('message_id', '')
+                description = args.get('description', '')
+                
+                if not message_id:
+                    return {'status': 'error', 'result': 'No message_id provided'}
+
+                result_queue = queue.Queue()
+
+                def create_snapshot_on_main_thread():
+                    try:
+                        from ..utils.snapshot_manager import snapshot_manager
+                        snapshot_id = snapshot_manager.create_snapshot(message_id, description)
+                        
+                        if snapshot_id:
+                            metadata = snapshot_manager.get_snapshot_info(snapshot_id)
+                            result_queue.put({
+                                'status': 'success',
+                                'result': {
+                                    'snapshot_id': snapshot_id,
+                                    'metadata': metadata
+                                }
+                            })
+                        else:
+                            result_queue.put({'status': 'error', 'result': 'Failed to create snapshot'})
+                    except Exception as e:
+                        logger.error(f"Error creating snapshot: {e}")
+                        result_queue.put({'status': 'error', 'result': str(e)})
+                    return None
+
+                bpy.app.timers.register(create_snapshot_on_main_thread, first_interval=0.0)
+
+                try:
+                    result = result_queue.get(timeout=30.0)
+                    return result
+                except queue.Empty:
+                    return {'status': 'error', 'result': 'Snapshot creation timeout'}
+
+            elif command == 'restore_snapshot':
+                snapshot_id = args.get('snapshot_id', '')
+                
+                if not snapshot_id:
+                    return {'status': 'error', 'result': 'No snapshot_id provided'}
+
+                result_queue = queue.Queue()
+
+                def restore_snapshot_on_main_thread():
+                    try:
+                        from ..utils.snapshot_manager import snapshot_manager
+                        success, error_msg = snapshot_manager.restore_snapshot(snapshot_id)
+                        
+                        if success:
+                            result_queue.put({'status': 'success', 'result': 'Snapshot restored'})
+                        else:
+                            result_queue.put({'status': 'error', 'result': error_msg or 'Failed to restore snapshot'})
+                    except Exception as e:
+                        logger.error(f"Error restoring snapshot: {e}")
+                        result_queue.put({'status': 'error', 'result': str(e)})
+                    return None
+
+                bpy.app.timers.register(restore_snapshot_on_main_thread, first_interval=0.0)
+
+                try:
+                    result = result_queue.get(timeout=30.0)
+                    return result
+                except queue.Empty:
+                    return {'status': 'error', 'result': 'Snapshot restoration timeout'}
+
+            elif command == 'list_snapshots':
+                limit = args.get('limit', 50)
+                
+                result_queue = queue.Queue()
+
+                def list_snapshots_on_main_thread():
+                    try:
+                        from ..utils.snapshot_manager import snapshot_manager
+                        snapshots = snapshot_manager.list_snapshots(limit=limit)
+                        result_queue.put({'status': 'success', 'result': snapshots})
+                    except Exception as e:
+                        logger.error(f"Error listing snapshots: {e}")
+                        result_queue.put({'status': 'error', 'result': str(e)})
+                    return None
+
+                bpy.app.timers.register(list_snapshots_on_main_thread, first_interval=0.0)
+
+                try:
+                    result = result_queue.get(timeout=10.0)
+                    return result
+                except queue.Empty:
+                    return {'status': 'error', 'result': 'List snapshots timeout'}
+
+            elif command == 'delete_snapshot':
+                snapshot_id = args.get('snapshot_id', '')
+                
+                if not snapshot_id:
+                    return {'status': 'error', 'result': 'No snapshot_id provided'}
+
+                result_queue = queue.Queue()
+
+                def delete_snapshot_on_main_thread():
+                    try:
+                        from ..utils.snapshot_manager import snapshot_manager
+                        success = snapshot_manager.delete_snapshot(snapshot_id)
+                        
+                        if success:
+                            result_queue.put({'status': 'success', 'result': 'Snapshot deleted'})
+                        else:
+                            result_queue.put({'status': 'error', 'result': 'Failed to delete snapshot'})
+                    except Exception as e:
+                        logger.error(f"Error deleting snapshot: {e}")
+                        result_queue.put({'status': 'error', 'result': str(e)})
+                    return None
+
+                bpy.app.timers.register(delete_snapshot_on_main_thread, first_interval=0.0)
+
+                try:
+                    result = result_queue.get(timeout=10.0)
+                    return result
+                except queue.Empty:
+                    return {'status': 'error', 'result': 'Delete snapshot timeout'}
+
+            elif command == 'get_snapshot_info':
+                snapshot_id = args.get('snapshot_id', '')
+                
+                if not snapshot_id:
+                    return {'status': 'error', 'result': 'No snapshot_id provided'}
+
+                result_queue = queue.Queue()
+
+                def get_snapshot_info_on_main_thread():
+                    try:
+                        from ..utils.snapshot_manager import snapshot_manager
+                        metadata = snapshot_manager.get_snapshot_info(snapshot_id)
+                        
+                        if metadata:
+                            result_queue.put({'status': 'success', 'result': metadata})
+                        else:
+                            result_queue.put({'status': 'error', 'result': 'Snapshot not found'})
+                    except Exception as e:
+                        logger.error(f"Error getting snapshot info: {e}")
+                        result_queue.put({'status': 'error', 'result': str(e)})
+                    return None
+
+                bpy.app.timers.register(get_snapshot_info_on_main_thread, first_interval=0.0)
+
+                try:
+                    result = result_queue.get(timeout=5.0)
+                    return result
+                except queue.Empty:
+                    return {'status': 'error', 'result': 'Get snapshot info timeout'}
+
             else:
                 return {'status': 'error', 'result': f'Unknown command: {command}'}
 

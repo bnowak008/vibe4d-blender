@@ -72,7 +72,7 @@ class Container(UIComponent):
         self.content_bounds = Bounds(0, 0, 0, 0)
 
         if not hasattr(self, 'style'):
-            from ..types import Style
+            from ..style_types import Style
             self.style = Style()
 
         self.apply_themed_style(container_type.value)
@@ -86,7 +86,7 @@ class Container(UIComponent):
         """Apply themed style based on container type."""
 
         if not hasattr(self, 'style') or self.style is None:
-            from ..types import Style
+            from ..style_types import Style
             self.style = Style()
 
         try:

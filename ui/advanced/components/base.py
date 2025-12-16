@@ -6,7 +6,8 @@ Provides the foundation for all UI components.
 from abc import ABC, abstractmethod
 from typing import Dict, List, Callable, Optional, TYPE_CHECKING
 
-from ..types import EventType, UIEvent, Bounds, Style, CursorType
+from ..types import EventType, UIEvent, Bounds, CursorType
+from ..style_types import Style
 
 if TYPE_CHECKING:
     from ..state import UIState

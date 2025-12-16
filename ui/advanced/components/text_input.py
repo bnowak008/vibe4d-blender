@@ -3,12 +3,14 @@ Advanced Text input component with multiline support, selection, and smart featu
 Implements line-based text storage, word wrapping, clipboard integration, and advanced navigation.
 """
 
+from __future__ import annotations
+
 import logging
 import math
 import time
 from collections import deque
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, List, Tuple, Optional, Callable
+from typing import TYPE_CHECKING, List, Tuple, Optional, Callable, Deque
 
 import blf
 import gpu
@@ -252,7 +254,7 @@ class TextInput(UIComponent):
         self.on_submit: Optional[Callable[[], None]] = None
         self.on_change: Optional[Callable[[str], None]] = None
 
-        self._history: deque[TextState] = deque(maxlen=MAX_UNDO_HISTORY)
+        self._history: Deque[TextState] = deque(maxlen=MAX_UNDO_HISTORY)
         self._history_index = -1
         self._save_state_on_next_change = True
 

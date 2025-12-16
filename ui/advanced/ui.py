@@ -12,7 +12,8 @@ from bpy.types import Panel
 
 logger = logging.getLogger(__name__)
 
-from .types import EventType, UIEvent, Bounds, Style
+from .types import EventType, UIEvent, Bounds
+from .style_types import Style
 from .coordinates import CoordinateSystem
 from .state import UIState
 from .renderer import UIRenderer

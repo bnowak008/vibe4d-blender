@@ -404,8 +404,6 @@ class UIStateManager:
 
                     if hasattr(space, 'show_region_tool_header'):
                         space.show_region_tool_header = False
-                    if hasattr(space, 'show_region_asset_shelf'):
-                        space.show_region_asset_shelf = False
 
                     space.shading.use_dof = False
                     if hasattr(space.shading, 'use_world_space_lighting'):

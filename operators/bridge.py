@@ -46,6 +46,19 @@ class VIBE4D_OT_start_bridge(Operator):
             bridge_server.port = self.port
 
             if bridge_server.start():
+                # Run cleanup of old snapshots on startup
+                def cleanup_snapshots():
+                    try:
+                        from ..utils.snapshot_manager import snapshot_manager
+                        deleted = snapshot_manager.cleanup_old_snapshots(max_age_hours=48, max_count=100)
+                        if deleted > 0:
+                            logger.info(f"Cleaned up {deleted} old snapshots on bridge start")
+                    except Exception as e:
+                        logger.warning(f"Failed to cleanup snapshots on startup: {e}")
+                    return None
+                
+                bpy.app.timers.register(cleanup_snapshots, first_interval=1.0)
+                
                 self.report({'INFO'}, f"Bridge server started on {self.host}:{self.port}")
                 return {'FINISHED'}
             else:
@@ -179,28 +192,112 @@ class VIBE4D_OT_launch_chainlit(Operator):
             # First try to find chainlit command in PATH (for pipx/system installs)
             import shutil
             chainlit_cmd = shutil.which("chainlit")
+            pipx_python = None
+            
+            # Detect if we're running in Flatpak (can't execute binaries outside sandbox)
+            is_flatpak = os.path.exists("/.flatpak-info") or "flatpak" in sys.executable.lower()
+            if is_flatpak:
+                logger.info("Running in Flatpak environment")
+            
+            # Get home directory - try environment variable first (for Flatpak compatibility)
+            home_dir_str = os.environ.get("HOME") or os.environ.get("USERPROFILE")
+            if home_dir_str:
+                home_dir = Path(home_dir_str)
+            else:
+                home_dir = Path.home()
+            
+            # If not in PATH, check common pipx locations (for Flatpak/isolated environments)
+            if not chainlit_cmd:
+                logger.info(f"Checking for chainlit in home directory: {home_dir}")
+                
+                # pipx venv paths
+                pipx_venv_chainlit = home_dir / ".local" / "share" / "pipx" / "venvs" / "chainlit" / "bin" / "chainlit"
+                pipx_venv_python = home_dir / ".local" / "share" / "pipx" / "venvs" / "chainlit" / "bin" / "python"
+                
+                # In Flatpak, we can't execute binaries from the host - need to run externally
+                if is_flatpak:
+                    # Check if pipx chainlit exists on host by checking the symlink target
+                    home_bin = home_dir / ".local" / "bin" / "chainlit"
+                    if home_bin.is_symlink() or pipx_venv_python.exists():
+                        # Chainlit is installed via pipx, but we can't run it from Flatpak
+                        # We need to launch it using the host's shell
+                        logger.info("Chainlit detected (pipx install), will launch via host shell")
+                        chainlit_cmd = "HOST_CHAINLIT"  # Special marker
+                else:
+                    # Non-Flatpak: prefer using pipx Python directly
+                    if pipx_venv_python.exists():
+                        try:
+                            if os.access(pipx_venv_python, os.X_OK):
+                                pipx_python = str(pipx_venv_python)
+                                logger.info(f"Found pipx Python at: {pipx_python}")
+                        except (OSError, PermissionError) as e:
+                            logger.warning(f"Could not access pipx Python: {e}")
+                    
+                    # If pipx Python not available, try the chainlit binary
+                    if not pipx_python:
+                        if pipx_venv_chainlit.exists():
+                            try:
+                                resolved = pipx_venv_chainlit.resolve()
+                                if resolved.exists() and os.access(resolved, os.X_OK):
+                                    chainlit_cmd = str(resolved)
+                                    logger.info(f"Found chainlit in pipx venv: {chainlit_cmd}")
+                            except (OSError, RuntimeError, PermissionError) as e:
+                                logger.warning(f"Could not access pipx venv chainlit: {e}")
+                        
+                        # Fallback to ~/.local/bin/chainlit symlink (resolve it)
+                        if not chainlit_cmd:
+                            home_bin = home_dir / ".local" / "bin" / "chainlit"
+                            if home_bin.exists():
+                                try:
+                                    resolved = home_bin.resolve()
+                                    if resolved.exists() and os.access(resolved, os.X_OK):
+                                        chainlit_cmd = str(resolved)
+                                        logger.info(f"Found chainlit (resolved from symlink): {chainlit_cmd}")
+                                except (OSError, RuntimeError, PermissionError) as e:
+                                    logger.warning(f"Could not resolve/access chainlit symlink: {e}")
             
             # If not in PATH, try importing as module (for pip installs in Blender's Python)
             chainlit_available = False
             use_chainlit_cmd = False
+            use_flatpak_spawn = False
             python_exe = sys.executable
             
-            if chainlit_cmd:
+            if chainlit_cmd == "HOST_CHAINLIT":
+                # Flatpak: launch via host shell
+                chainlit_available = True
+                use_flatpak_spawn = True
+                logger.info("Will use flatpak-spawn to launch chainlit on host")
+            elif chainlit_cmd:
                 chainlit_available = True
                 use_chainlit_cmd = True
+            elif pipx_python:
+                # Use pipx Python to run chainlit as module
+                chainlit_available = True
+                use_chainlit_cmd = False
+                python_exe = pipx_python
+                logger.info("Will use pipx Python to run chainlit as module")
             else:
                 try:
                     import chainlit
                     chainlit_available = True
                     use_chainlit_cmd = False
+                    logger.info("Found chainlit as importable module in Blender's Python")
                 except ImportError:
                     chainlit_available = False
-
+                    logger.warning("Chainlit not found in PATH or as importable module")
+            
             if not chainlit_available:
+                checked_paths = [
+                    "PATH",
+                    str(home_dir / ".local" / "bin" / "chainlit"),
+                    str(home_dir / ".local" / "share" / "pipx" / "venvs" / "chainlit" / "bin" / "chainlit"),
+                ]
                 self.report({'ERROR'}, 
-                    "Chainlit not found. Please install it:\n"
+                    f"Chainlit not found. Checked paths:\n" +
+                    "\n".join(f"  - {p}" for p in checked_paths) +
+                    f"\n\nPlease install it:\n"
                     f"Option 1 (pipx - recommended): pipx install chainlit\n"
-                    f"Option 2 (pip): {python_exe} -m pip install chainlit")
+                    f"Option 2 (pip): {sys.executable} -m pip install chainlit")
                 return {'CANCELLED'}
 
             os.chdir(str(chainlit_app_path))
@@ -211,8 +308,16 @@ class VIBE4D_OT_launch_chainlit(Operator):
             def launch_chainlit():
                 process = None
                 try:
-                    # If chainlit command is available, use it directly; otherwise use python -m chainlit
-                    if use_chainlit_cmd and chainlit_cmd:
+                    # Build the command based on the environment
+                    if use_flatpak_spawn:
+                        # Use flatpak-spawn to run chainlit on the host system
+                        # This allows Flatpak apps to execute host binaries
+                        cmd = [
+                            "flatpak-spawn", "--host",
+                            "bash", "-c",
+                            f"cd '{chainlit_app_path}' && chainlit run app.py --port {chainlit_port}"
+                        ]
+                    elif use_chainlit_cmd and chainlit_cmd:
                         cmd = [chainlit_cmd, "run", "app.py", "--port", str(chainlit_port)]
                     else:
                         cmd = [python_exe, "-m", "chainlit", "run", "app.py", "--port", str(chainlit_port)]

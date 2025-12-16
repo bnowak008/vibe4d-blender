@@ -47,11 +47,30 @@ def clean_config(config_dir: Path) -> bool:
         return True
 
 
+def find_blender_config() -> Path:
+    """Find the Blender config directory, supporting Flatpak and standard installs."""
+    home = Path.home()
+    
+    # Check Flatpak location first
+    flatpak_config = home / ".var" / "app" / "org.blender.Blender" / "config" / "blender"
+    if flatpak_config.exists():
+        return flatpak_config
+    
+    # Standard location
+    standard_config = home / ".config" / "blender"
+    if standard_config.exists():
+        return standard_config
+    
+    # Return standard location even if it doesn't exist (will be created)
+    return standard_config
+
+
 def reinstall_addon(script_dir: Path, blender_version: str = None) -> bool:
     """Reinstall the addon by creating a symlink."""
     print("\n📦 Reinstalling addon...")
     
-    blender_config = Path.home() / ".config" / "blender"
+    blender_config = find_blender_config()
+    print(f"   📍 Using Blender config: {blender_config}")
     
     if not blender_config.exists():
         print(f"   ❌ Blender config directory not found: {blender_config}")
@@ -113,10 +132,22 @@ def main():
     args = parser.parse_args()
     
     script_dir = Path(__file__).parent.resolve()
-    config_dir = Path.home() / ".config" / "blender" / "vibe4d"
     
-    # Clean config
-    success = clean_config(config_dir)
+    # Find config directory (check Flatpak first, then standard)
+    home = Path.home()
+    flatpak_vibe4d_config = home / ".var" / "app" / "org.blender.Blender" / "config" / "blender" / "vibe4d"
+    standard_vibe4d_config = home / ".config" / "blender" / "vibe4d"
+    
+    # Clean both possible locations
+    success = True
+    if flatpak_vibe4d_config.exists():
+        print("   📍 Found Flatpak config")
+        success = clean_config(flatpak_vibe4d_config) and success
+    if standard_vibe4d_config.exists():
+        print("   📍 Found standard config")
+        success = clean_config(standard_vibe4d_config) and success
+    if not flatpak_vibe4d_config.exists() and not standard_vibe4d_config.exists():
+        print("   ℹ️  No existing config directories found")
     
     if not success:
         sys.exit(1)

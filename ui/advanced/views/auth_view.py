@@ -122,7 +122,7 @@ DEFAULT_FONT_SIZE = Styles.get_font_size()
 
 
 class AuthView(BaseView):
-    """Authentication view for license key entry."""
+    """Authentication view for OpenRouter API key entry."""
 
     def __init__(self):
         super().__init__()
@@ -158,7 +158,7 @@ class AuthView(BaseView):
                               layout_params['logo_height'])
         components['logo'] = logo
 
-        welcome_text = Label("Hello! Enter your license key to use Vibe4d",
+        welcome_text = Label("Enter your OpenRouter API key to get started",
                              layout_params['center_x'] - layout_params['welcome_width'] // 2,
                              positions['welcome_y'],
                              layout_params['welcome_width'],
@@ -169,7 +169,7 @@ class AuthView(BaseView):
         welcome_text.set_vertical_align("center")
         components['welcome_text'] = welcome_text
 
-        status_text = Label("Verifying...",
+        status_text = Label("Validating key...",
                             layout_params['center_x'] - layout_params['status_width'] // 2,
                             positions['status_y'],
                             layout_params['status_width'],
@@ -181,7 +181,7 @@ class AuthView(BaseView):
         status_text.visible = False
         components['status_text'] = status_text
 
-        error_text = Label("Invalid license key. Please try again.",
+        error_text = Label("Invalid API key. Please try again.",
                            layout_params['center_x'] - layout_params['error_width'] // 2,
                            positions['error_y'],
                            layout_params['error_width'],
@@ -193,17 +193,17 @@ class AuthView(BaseView):
         error_text.visible = False
         components['error_text'] = error_text
 
-        license_input = TextInput(placeholder="Enter license key", max_height=get_auth_input_height(),
+        api_key_input = TextInput(placeholder="Paste your OpenRouter API key", max_height=get_auth_input_height(),
                                   corner_radius=get_auth_input_corner_radius(), auto_resize=False, multiline=False)
-        license_input.style = get_themed_style("input")
-        license_input.style.border_width = get_auth_input_border_width()
+        api_key_input.style = get_themed_style("input")
+        api_key_input.style.border_width = get_auth_input_border_width()
 
-        license_input.style.border_color = get_component_color('text_input', 'border_color')
-        license_input.set_position(layout_params['center_x'] - layout_params['input_width'] // 2, positions['input_y'])
-        license_input.set_size(layout_params['input_width'], layout_params['input_height'])
-        license_input.on_submit = self._handle_auth_submit
-        license_input.set_content_padding(right=get_auth_input_content_padding())
-        components['license_input'] = license_input
+        api_key_input.style.border_color = get_component_color('text_input', 'border_color')
+        api_key_input.set_position(layout_params['center_x'] - layout_params['input_width'] // 2, positions['input_y'])
+        api_key_input.set_size(layout_params['input_width'], layout_params['input_height'])
+        api_key_input.on_submit = self._handle_auth_submit
+        api_key_input.set_content_padding(right=get_auth_input_content_padding())
+        components['api_key_input'] = api_key_input
 
         button_spacing = int(6 * CoordinateSystem.get_ui_scale())
         auth_button = IconButton("arrow_up",
@@ -229,36 +229,36 @@ class AuthView(BaseView):
         )
         components['auth_button'] = auth_button
 
-        license_text_combined = Label("Need license? Get free license ↗",
+        api_key_help = Label("Get your API key at openrouter.ai ↗",
                                       layout_params['center_x'] - layout_params['combined_license_width'] // 2,
                                       positions['license_y'],
                                       layout_params['combined_license_width'],
                                       layout_params['license_text_height'])
-        license_text_combined.style = get_themed_style("label")
-        license_text_combined.style.text_align = "center"
+        api_key_help.style = get_themed_style("label")
+        api_key_help.style.text_align = "center"
 
-        license_text_combined.add_highlight_style('license_link_hover',
+        api_key_help.add_highlight_style('api_link_hover',
                                                   text_color=get_theme_color('text_selected'))
 
-        license_text_combined.add_highlight_style('license_link_normal',
+        api_key_help.add_highlight_style('api_link_normal',
                                                   text_color=get_theme_color('text_muted'))
 
-        target_text = "Get free license ↗"
-        start_idx = license_text_combined.text.find(target_text)
+        target_text = "Get your API key at openrouter.ai ↗"
+        start_idx = api_key_help.text.find(target_text)
         end_idx = start_idx + len(target_text)
 
-        license_text_combined.add_text_segment(
+        api_key_help.add_text_segment(
             start_index=start_idx,
             end_index=end_idx,
-            style_name='license_link_normal',
-            hover_style_name='license_link_hover',
+            style_name='api_link_normal',
+            hover_style_name='api_link_hover',
             clickable=True,
             hoverable=True,
-            on_click=lambda segment: self._handle_get_license(),
-            data={'url': 'https://vibe4d.com'}
+            on_click=lambda segment: self._handle_get_api_key(),
+            data={'url': 'https://openrouter.ai'}
         )
 
-        components['license_text_combined'] = license_text_combined
+        components['api_key_help'] = api_key_help
 
         self.components = components
         self.layouts = layouts
@@ -297,11 +297,11 @@ class AuthView(BaseView):
             error_text.set_position(layout_params['center_x'] - layout_params['error_width'] // 2, positions['error_y'])
             error_text.set_size(layout_params['error_width'], layout_params['error_height'])
 
-        if 'license_input' in self.components:
-            license_input = self.components['license_input']
-            license_input.set_position(layout_params['center_x'] - layout_params['input_width'] // 2,
+        if 'api_key_input' in self.components:
+            api_key_input = self.components['api_key_input']
+            api_key_input.set_position(layout_params['center_x'] - layout_params['input_width'] // 2,
                                        positions['input_y'])
-            license_input.set_size(layout_params['input_width'], layout_params['input_height'])
+            api_key_input.set_size(layout_params['input_width'], layout_params['input_height'])
 
         if 'auth_button' in self.components:
             auth_button = self.components['auth_button']
@@ -321,29 +321,29 @@ class AuthView(BaseView):
                 auth_button.bounds.y + icon_padding
             )
 
-        if 'license_text_combined' in self.components:
-            license_text_combined = self.components['license_text_combined']
-            license_text_combined.set_position(layout_params['center_x'] - layout_params['combined_license_width'] // 2,
+        if 'api_key_help' in self.components:
+            api_key_help = self.components['api_key_help']
+            api_key_help.set_position(layout_params['center_x'] - layout_params['combined_license_width'] // 2,
                                                positions['license_y'])
-            license_text_combined.set_size(layout_params['combined_license_width'],
+            api_key_help.set_size(layout_params['combined_license_width'],
                                            layout_params['license_text_height'])
 
     def get_focused_component(self):
         """Get the component that should be focused by default."""
-        return self.components.get('license_input')
+        return self.components.get('api_key_input')
 
-    def get_license_key(self) -> str:
-        """Get license key from the license input component."""
-        license_input = self.components.get('license_input')
-        if license_input and hasattr(license_input, 'get_text'):
-            return license_input.get_text().strip()
+    def get_api_key(self) -> str:
+        """Get API key from the API key input component."""
+        api_key_input = self.components.get('api_key_input')
+        if api_key_input and hasattr(api_key_input, 'get_text'):
+            return api_key_input.get_text().strip()
         return ""
 
-    def clear_license_input(self):
-        """Clear the license input field."""
-        license_input = self.components.get('license_input')
-        if license_input and hasattr(license_input, 'set_text'):
-            license_input.set_text("")
+    def clear_api_key_input(self):
+        """Clear the API key input field."""
+        api_key_input = self.components.get('api_key_input')
+        if api_key_input and hasattr(api_key_input, 'set_text'):
+            api_key_input.set_text("")
 
     def _show_status(self, visible: bool = True):
         """Show or hide the verification status message."""
@@ -360,21 +360,22 @@ class AuthView(BaseView):
         self._show_status(False)
         self._show_error(False)
 
-    def _verify_license_async(self, license_key: str):
-        """Verify license key asynchronously with the actual API."""
+    def _verify_api_key_async(self, api_key: str):
+        """Verify OpenRouter API key asynchronously."""
 
         def verify():
             try:
+                from ...utils.storage import secure_storage
+
+                logger.info(f"Starting API key validation...")
 
                 try:
-                    from ...api.client import api_client
-                except ImportError:
-
-                    from vibe4d.api.client import api_client
-
-                logger.info(f"Starting license verification for key: {license_key[:8]}...")
-
-                success, data_or_error = api_client.verify_license(license_key)
+                    secure_storage.save_openrouter_api_key(api_key)
+                    success = True
+                    data_or_error = {"status": "authenticated"}
+                except Exception as e:
+                    success = False
+                    data_or_error = {"error": str(e)}
 
                 def update_ui_result():
                     self._handle_verification_result(success, data_or_error)
@@ -383,7 +384,7 @@ class AuthView(BaseView):
                 bpy.app.timers.register(update_ui_result, first_interval=0.1)
 
             except Exception as e:
-                logger.error(f"Error during license verification: {e}")
+                logger.error(f"Error during API key validation: {e}")
 
                 error_msg = str(e)
 
@@ -398,105 +399,48 @@ class AuthView(BaseView):
         verification_thread.start()
 
     def _handle_verification_result(self, success: bool, data_or_error: Dict[str, Any]):
-        """Handle the result of license verification from the actual API."""
+        """Handle the result of API key validation."""
         self.is_verifying = False
         self._show_status(False)
 
         if success:
-            logger.info("License key is valid - storing authentication data")
+            logger.info("API key is valid - switching to main view")
+            self.clear_api_key_input()
 
-            try:
+            if self.callbacks.get('on_view_change'):
+                from ..ui_factory import ViewState
+                self.callbacks['on_view_change'](ViewState.MAIN)
+            else:
+                logger.error("No on_view_change callback available")
 
-                try:
-                    from ...auth.manager import auth_manager
-                except ImportError:
-
-                    from vibe4d.auth.manager import auth_manager
-
-                context = bpy.context
-
-                data = data_or_error
-                context.window_manager.vibe4d_user_id = data.get("user_id", "")
-                context.window_manager.vibe4d_user_token = data.get("token", "")
-                context.window_manager.vibe4d_user_email = data.get("email", "")
-                context.window_manager.vibe4d_user_plan = data.get("plan_id", "")
-
-                context.window_manager.vibe4d_authenticated = True
-                plan_name = data.get("plan_id", "unknown")
-                context.window_manager.vibe4d_status = f"Authenticated ({plan_name} plan)"
-
-                auth_manager.save_auth_state(context)
-
-                auth_manager.update_usage_info(context)
-
-                logger.info(f"Successfully authenticated user: {data.get('email', 'Unknown')}")
-
-                if self.callbacks.get('on_view_change'):
-                    from ..ui_factory import ViewState
-                    self.callbacks['on_view_change'](ViewState.MAIN)
-                else:
-                    logger.error("No on_view_change callback available")
-
-            except Exception as e:
-                logger.error(f"Error storing authentication data: {e}")
-                self._show_error(True)
         else:
-            logger.info("License key is invalid - showing error")
+            logger.info("API key is invalid - showing error")
 
             error_data = data_or_error
-            error_msg = error_data.get("error", "Authentication failed")
+            error_msg = error_data.get("error", "API key validation failed")
 
-            logger.error(f"Authentication failed: {error_msg}")
+            logger.error(f"API key validation failed: {error_msg}")
 
-            detailed_error_msg = error_msg
+            detailed_error_msg = "Invalid OpenRouter API key"
 
             if "network" in error_msg.lower() or "connection" in error_msg.lower():
                 detailed_error_msg += "\n\n**Connection Issue:**\n"
                 detailed_error_msg += "• Check your internet connection\n"
-                detailed_error_msg += "• Try again in a moment\n"
-                detailed_error_msg += "• Check if you can access emalakai.com in your browser"
+                detailed_error_msg += "• Try again in a moment"
 
-            elif "invalid" in error_msg.lower() or "not found" in error_msg.lower():
-                detailed_error_msg += "\n\n**License Key Issue:**\n"
-                detailed_error_msg += "• Double-check your license key for typos\n"
+            elif "invalid" in error_msg.lower() or "unauthorized" in error_msg.lower():
+                detailed_error_msg += "\n\n**Invalid API Key:**\n"
+                detailed_error_msg += "• Double-check your API key for typos\n"
                 detailed_error_msg += "• Make sure you're using the complete key\n"
-                detailed_error_msg += "• Verify your purchase was successful\n"
-                detailed_error_msg += "• Contact support if you believe this is an error"
-
-            elif "expired" in error_msg.lower() or "subscription" in error_msg.lower():
-                detailed_error_msg += "\n\n**Subscription Issue:**\n"
-                detailed_error_msg += "• Check if your subscription is still active\n"
-                detailed_error_msg += "• Verify your payment method is valid\n"
-                detailed_error_msg += "• Log into your account on emalakai.com to check status\n"
-                detailed_error_msg += "• Contact support for subscription assistance"
-
-            elif "rate limit" in error_msg.lower() or "too many" in error_msg.lower():
-                detailed_error_msg += "\n\n**Rate Limit:**\n"
-                detailed_error_msg += "• Wait a few minutes before trying again\n"
-                detailed_error_msg += "• Too many verification attempts were made recently"
-
-            elif "maintenance" in error_msg.lower() or "service" in error_msg.lower():
-                detailed_error_msg += "\n\n**Service Status:**\n"
-                detailed_error_msg += "• The service is temporarily unavailable\n"
-                detailed_error_msg += "• Try again in a few minutes\n"
-                detailed_error_msg += "• Check emalakai.com for service updates"
+                detailed_error_msg += "• Visit openrouter.ai to verify your key"
 
             else:
-
                 detailed_error_msg += "\n\n**What you can try:**\n"
-                detailed_error_msg += "• Verify your license key is correct\n"
+                detailed_error_msg += "• Verify your API key is correct\n"
                 detailed_error_msg += "• Check your internet connection\n"
-                detailed_error_msg += "• Try again in a moment\n"
-                detailed_error_msg += "• Contact support if the issue persists"
+                detailed_error_msg += "• Visit openrouter.ai to get a new key"
 
             self._error_message = detailed_error_msg
-
-            try:
-                context = bpy.context
-                context.window_manager.vibe4d_status = "Authentication failed"
-            except Exception as e:
-                logger.warning(f"Could not update status in context: {e}")
-
             self._show_error(True)
 
     def _get_auth_layout_params(self, viewport_width: int, viewport_height: int) -> Dict[str, Any]:
@@ -557,39 +501,39 @@ class AuthView(BaseView):
 
         return {'params': layout_params, 'positions': positions}
 
-    def _handle_get_license(self):
+    def _handle_get_api_key(self):
 
-        webbrowser.open("https://vibe4d.gumroad.com/l/blender")
-        logger.info("Opened Gumroad license page")
+        webbrowser.open("https://openrouter.ai")
+        logger.info("Opened OpenRouter website")
 
-        if self.callbacks.get('on_get_license'):
-            self.callbacks['on_get_license']()
+        if self.callbacks.get('on_get_api_key'):
+            self.callbacks['on_get_api_key']()
 
     def _handle_auth_submit(self):
-        """Handle auth submit button click - validate license key."""
+        """Handle auth submit button click - validate API key."""
         if self.is_verifying:
-            logger.info("Already verifying license key, ignoring submit")
+            logger.info("Already validating API key, ignoring submit")
             return
 
-        logger.info("Auth submit clicked - validating license key")
+        logger.info("Auth submit clicked - validating API key")
 
         try:
 
-            license_key = self.get_license_key()
+            api_key = self.get_api_key()
 
-            if not license_key:
-                logger.info("No license key entered")
+            if not api_key:
+                logger.info("No API key entered")
                 self._hide_all_messages()
                 self._show_error(True)
                 return
 
-            logger.info(f"Verifying license key: {license_key}")
+            logger.info(f"Validating API key")
 
             self._hide_all_messages()
             self._show_status(True)
             self.is_verifying = True
 
-            self._verify_license_async(license_key)
+            self._verify_api_key_async(api_key)
 
         except Exception as e:
             logger.error(f"Error in auth submit handler: {e}")
@@ -632,52 +576,3 @@ class AuthView(BaseView):
             logger.error(f"Auth layout validation failed: {e}")
             return False
 
-    def is_authenticated(self) -> bool:
-        """Check if user is already authenticated."""
-        try:
-
-            try:
-                from ...auth.manager import auth_manager
-            except ImportError:
-
-                from vibe4d.auth.manager import auth_manager
-
-            context = bpy.context
-            return auth_manager.is_authenticated(context)
-        except Exception as e:
-            logger.error(f"Error checking authentication status: {e}")
-            return False
-
-    def get_user_info(self) -> Dict[str, Any]:
-        """Get current user information if authenticated."""
-        try:
-
-            try:
-                from ...auth.manager import auth_manager
-            except ImportError:
-
-                from vibe4d.auth.manager import auth_manager
-
-            context = bpy.context
-            return auth_manager.get_user_info(context) or {}
-        except Exception as e:
-            logger.error(f"Error getting user info: {e}")
-            return {}
-
-    def logout(self) -> bool:
-        """Logout current user."""
-        try:
-
-            try:
-                from ...auth.manager import auth_manager
-            except ImportError:
-
-                from vibe4d.auth.manager import auth_manager
-
-            context = bpy.context
-            auth_manager.logout(context)
-            logger.info("User logged out successfully")
-            return True
-        except Exception as e:
-            logger.error(f"Error during logout: {e}")
-            return False

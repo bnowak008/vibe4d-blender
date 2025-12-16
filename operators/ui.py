@@ -128,25 +128,46 @@ class VIBE4D_OT_show_advanced_ui(Operator):
     bl_options = {'REGISTER'}
 
     def execute(self, context):
+        print("[VIBE4D] show_advanced_ui operator called!")
+        try:
+            from ..ui.advanced.manager import ui_manager
+            logger.info("show_advanced_ui operator called")
+            print("[VIBE4D] ui_manager imported successfully")
 
-        from ..ui.advanced.manager import ui_manager
-
-        if ui_manager.is_ui_active():
-            target_area = ui_manager.state.target_area
-            ui_manager.disable_overlay()
-            self._close_ui(context, ui_manager, target_area)
-            self.report({'INFO'}, "Vibe4D panel closed")
-        else:
-
-            target_area = self._open_ui(context)
-            if target_area:
-                ui_manager.enable_overlay(target_area)
-                self.report({'INFO'}, "Vibe4D panel opened")
+            if ui_manager.is_ui_active():
+                print("[VIBE4D] UI is active, disabling...")
+                target_area = ui_manager.state.target_area
+                ui_manager.disable_overlay()
+                self._close_ui(context, ui_manager, target_area)
+                self.report({'INFO'}, "Vibe4D panel closed")
+                logger.info("UI closed")
+                print("[VIBE4D] UI closed")
             else:
-                self.report({'ERROR'}, "Failed to create UI viewport")
-                return {'CANCELLED'}
+                print("[VIBE4D] UI is not active, opening...")
+                logger.info("Opening UI...")
+                target_area = self._open_ui(context)
+                print(f"[VIBE4D] _open_ui returned: {target_area}")
+                if target_area:
+                    print("[VIBE4D] Target area found, enabling overlay")
+                    logger.info(f"Target area found, enabling overlay")
+                    ui_manager.enable_overlay(target_area)
+                    self.report({'INFO'}, "Vibe4D panel opened")
+                    logger.info("UI opened successfully")
+                    print("[VIBE4D] UI enabled successfully")
+                else:
+                    print("[VIBE4D] ERROR: _open_ui returned None")
+                    logger.error("Failed to create UI viewport - no target area")
+                    self.report({'ERROR'}, "Failed to create UI viewport")
+                    return {'CANCELLED'}
 
-        return {'FINISHED'}
+            return {'FINISHED'}
+        except Exception as e:
+            print(f"[VIBE4D] ERROR in show_advanced_ui: {e}")
+            import traceback
+            traceback.print_exc()
+            logger.error(f"Error in show_advanced_ui: {e}", exc_info=True)
+            self.report({'ERROR'}, f"Error opening UI: {str(e)}")
+            return {'CANCELLED'}
 
     def _open_ui(self, context):
 

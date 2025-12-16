@@ -19,14 +19,28 @@ class SecureStorage:
     """Secure storage for user credentials and settings."""
 
     def __init__(self):
-
-        self.config_dir = Path.home() / ".config" / "blender" / "vibe4d"
+        self.config_dir = self._get_config_dir()
         self.credentials_file = self.config_dir / "credentials.json"
         self.instructions_file = self.config_dir / "instructions.json"
         self.settings_file = self.config_dir / "settings.json"
         self.openrouter_file = self.config_dir / "openrouter.json"
 
         self.config_dir.mkdir(parents=True, exist_ok=True)
+    
+    def _get_config_dir(self) -> Path:
+        """Get the config directory, handling Flatpak sandboxing."""
+        home = Path.home()
+        
+        # Check if running in Flatpak
+        is_flatpak = os.path.exists("/.flatpak-info")
+        
+        if is_flatpak:
+            # Flatpak: use the sandboxed config directory
+            flatpak_config = home / ".var" / "app" / "org.blender.Blender" / "config" / "blender" / "vibe4d"
+            return flatpak_config
+        else:
+            # Standard location
+            return home / ".config" / "blender" / "vibe4d"
 
     def _atomic_write(self, file_path: Path, data: dict, max_retries: int = 3) -> bool:
         """

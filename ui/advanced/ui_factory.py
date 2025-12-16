@@ -542,10 +542,10 @@ class ImprovedUIFactory:
                     except Exception as save_error:
                         logger.error(f"Failed to save conversation data before stop: {str(save_error)}")
 
-            from ...api.websocket_client import llm_websocket_client
+            from ...api.openrouter_client import openrouter_client
 
-            llm_websocket_client.close()
-            logger.info("WebSocket connection closed to cancel generation")
+            openrouter_client.close()
+            logger.info("OpenRouter connection cancelled")
 
             if hasattr(ui_manager, '_reset_generation_state'):
                 ui_manager._reset_generation_state()
@@ -639,7 +639,7 @@ class ImprovedUIFactory:
             return False
 
     def switch_to_appropriate_view_on_startup(self):
-        """Switch to the appropriate view on startup based on auth and connectivity."""
+        """Switch to the appropriate view on startup based on OpenRouter API key and connectivity."""
         try:
             import bpy
             context = bpy.context
@@ -647,9 +647,15 @@ class ImprovedUIFactory:
             if not self.check_and_handle_connectivity():
                 return
 
-            is_authenticated = getattr(context.window_manager, 'vibe4d_authenticated', False)
+            # Check if OpenRouter API key is configured
+            try:
+                from ...utils.storage import secure_storage
+                api_key = secure_storage.load_openrouter_api_key()
+                has_api_key = bool(api_key and api_key.strip())
+            except Exception:
+                has_api_key = False
 
-            if is_authenticated:
+            if has_api_key:
                 self.switch_to_view(ViewState.MAIN)
             else:
                 self.switch_to_view(ViewState.AUTH)

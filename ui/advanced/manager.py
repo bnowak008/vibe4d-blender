@@ -153,7 +153,7 @@ class UIManager:
 
         self._is_generating = False
         self._current_ai_component = None
-        self._websocket_client = None
+        self._openrouter_client = None
         self._last_content_length = 0
         self._last_tool_call_state = None
         self._content_after_tool_call = False
@@ -403,7 +403,7 @@ class UIManager:
             self._reset_generation_state()
 
     def _start_real_api_generation(self, prompt: str):
-        """Start real API generation using the WebSocket client."""
+        """Start real API generation using the OpenRouter client."""
         try:
 
             self._start_conversation_tracking(prompt)
@@ -411,41 +411,35 @@ class UIManager:
             self._last_sent_prompt = prompt
 
             from ...llm.request_builder import LLMRequestBuilder
-            from ...api.websocket_client import llm_websocket_client
+            from ...api.openrouter_client import openrouter_client
+            from ...utils.storage import secure_storage
 
-            if not llm_websocket_client.is_ready_for_new_request():
-                logger.info("WebSocket client is busy or has active connection, waiting...")
+            if not openrouter_client.is_ready_for_new_request():
+                logger.info("OpenRouter client is busy or has active connection, waiting...")
 
             context = bpy.context
 
-            if not getattr(context.window_manager, 'vibe4d_authenticated', False):
-                logger.error("Not authenticated")
-                self._handle_api_error("Please authenticate first")
+            api_key = secure_storage.load_openrouter_api_key()
+            if not api_key:
+                logger.error("OpenRouter API key not set")
+                self._handle_api_error("Please set your OpenRouter API key in settings")
                 return
 
-            user_id = getattr(context.window_manager, 'vibe4d_user_id', '')
-            token = getattr(context.window_manager, 'vibe4d_user_token', '')
+            openrouter_client.set_api_key(api_key)
 
-            if not user_id or not token:
-                logger.error("Authentication credentials missing")
-                self._handle_api_error("Authentication credentials missing")
-                return
-
-            selected_model = getattr(context.scene, 'vibe4d_model', 'gpt-5-mini')
+            selected_model = getattr(context.scene, 'vibe4d_model', 'gpt-4o-mini')
 
             logger.info(f"Using model: {selected_model}")
 
-            request = LLMRequestBuilder.build_request(
+            request = LLMRequestBuilder.build_openrouter_request(
                 context=context,
                 prompt=prompt,
-                user_id=user_id,
-                token=token,
                 model=selected_model
             )
 
-            self._websocket_client = llm_websocket_client
+            self._openrouter_client = openrouter_client
 
-            success = llm_websocket_client.send_prompt_request(
+            success = openrouter_client.send_prompt_request(
                 request_data=request,
                 on_progress=self._handle_api_progress,
                 on_complete=self._handle_api_complete,
@@ -1108,9 +1102,9 @@ class UIManager:
         self._last_tool_call_state = None
         self._content_after_tool_call = False
         self._current_ai_component = None
-        self._websocket_client = None
+        self._openrouter_client = None
 
-        self._cleanup_websocket_connection()
+        self._cleanup_openrouter_connection()
 
         self.factory._set_send_button_mode(True)
 
@@ -1119,17 +1113,17 @@ class UIManager:
         if self.state.target_area:
             self.state.target_area.tag_redraw()
 
-    def _cleanup_websocket_connection(self):
-        """Clean up any active WebSocket connections."""
+    def _cleanup_openrouter_connection(self):
+        """Clean up any active OpenRouter connections."""
         try:
-            from ...api.websocket_client import llm_websocket_client
+            from ...api.openrouter_client import openrouter_client
 
-            if not llm_websocket_client.is_ready_for_new_request():
-                logger.info("Cleaning up active WebSocket connection")
-                llm_websocket_client.close()
+            if not openrouter_client.is_ready_for_new_request():
+                logger.info("Cleaning up active OpenRouter connection")
+                openrouter_client.close()
 
         except Exception as e:
-            logger.debug(f"Error during WebSocket cleanup: {e}")
+            logger.debug(f"Error during OpenRouter cleanup: {e}")
 
     def cleanup(self):
         """Clean up resources when UI manager is destroyed."""
@@ -2023,8 +2017,6 @@ class UIManager:
 
                     if hasattr(space, 'show_region_tool_header'):
                         space.show_region_tool_header = False
-                    if hasattr(space, 'show_region_asset_shelf'):
-                        space.show_region_asset_shelf = False
 
                     if space.shading.type not in ['SOLID']:
                         pass

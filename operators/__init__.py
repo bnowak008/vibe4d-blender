@@ -8,6 +8,7 @@ from . import execution
 from . import history
 from . import instructions
 from . import keymap
+from . import ui
 
 classes = []
 classes.extend(base.classes)
@@ -17,6 +18,7 @@ classes.extend(bridge.classes)
 classes.extend(instructions.classes)
 classes.extend(execution.classes)
 classes.extend(history.classes)
+classes.extend(ui.classes)
 
 __all__ = ['classes']
 

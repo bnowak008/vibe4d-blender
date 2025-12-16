@@ -17,18 +17,8 @@ class VIBE4D_PT_main_panel(Panel):
     def draw(self, context):
         layout = self.layout
         
-        layout.operator("vibe4d.launch_chainlit", icon='WORLD')
-        
-        layout.separator()
-        
-        layout.label(text="Bridge Server:")
         row = layout.row()
-        from ..api.bridge import bridge_server
-        if bridge_server.is_running:
-            row.operator("vibe4d.stop_bridge", text="Stop Bridge")
-            row.label(text=f"Running on {bridge_server.host}:{bridge_server.port}", icon='CHECKMARK')
-        else:
-            row.operator("vibe4d.start_bridge", text="Start Bridge")
+        row.operator("vibe4d.show_advanced_ui", text="Open Chat", icon='COMMUNITY')
         
         layout.separator()
         
