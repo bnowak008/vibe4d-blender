@@ -1,3 +1,9 @@
+"""
+Secure storage utility for Vibe4D addon.
+
+Handles persistent storage of user credentials and custom instructions.
+"""
+
 import json
 import os
 import shutil
@@ -10,6 +16,7 @@ from .logger import logger
 
 
 class SecureStorage:
+    """Secure storage for user credentials and settings."""
 
     def __init__(self):
 
@@ -17,12 +24,21 @@ class SecureStorage:
         self.credentials_file = self.config_dir / "credentials.json"
         self.instructions_file = self.config_dir / "instructions.json"
         self.settings_file = self.config_dir / "settings.json"
-        self.api_key_file = self.config_dir / "api_key.json"
 
         self.config_dir.mkdir(parents=True, exist_ok=True)
 
     def _atomic_write(self, file_path: Path, data: dict, max_retries: int = 3) -> bool:
-
+        """
+        Atomic write operation with retry logic.
+        
+        Args:
+            file_path: Path to the target file
+            data: Data to write
+            max_retries: Maximum number of retry attempts
+            
+        Returns:
+            bool: True if successful, False otherwise
+        """
         for attempt in range(max_retries):
             try:
 
@@ -66,13 +82,13 @@ class SecureStorage:
         return False
 
     def save_credentials(self, user_id: str, token: str, email: str = "", plan: str = "") -> bool:
-
+        """Save user credentials securely."""
         try:
             credentials = {
-            :user_id,
-            : token,
-            :email,
-            : plan
+                "user_id": user_id,
+                "token": token,
+                "email": email,
+                "plan": plan
             }
 
             success = self._atomic_write(self.credentials_file, credentials)
@@ -89,7 +105,7 @@ class SecureStorage:
             return False
 
     def load_credentials(self) -> Optional[Dict[str, str]]:
-
+        """Load saved user credentials."""
         try:
             if not self.credentials_file.exists():
                 logger.debug("No saved credentials found")
@@ -112,7 +128,7 @@ class SecureStorage:
             return None
 
     def clear_credentials(self) -> bool:
-
+        """Clear saved user credentials."""
         try:
             if self.credentials_file.exists():
                 self.credentials_file.unlink()
@@ -124,7 +140,15 @@ class SecureStorage:
             return False
 
     def save_custom_instructions(self, instructions: List[Dict[str, any]]) -> bool:
-
+        """
+        Save custom instructions to persistent storage.
+        
+        Args:
+            instructions: List of instruction dictionaries with 'text' and 'enabled' keys
+            
+        Returns:
+            bool: True if successful, False otherwise
+        """
         try:
 
             if not isinstance(instructions, list):
@@ -142,15 +166,15 @@ class SecureStorage:
                     return False
 
                 validated_instruction = {
-                :str(instruction.get("text", "")),
-                : bool(instruction.get("enabled", True))
+                    "text": str(instruction.get("text", "")),
+                    "enabled": bool(instruction.get("enabled", True))
                 }
                 validated_instructions.append(validated_instruction)
 
             success = self._atomic_write(self.instructions_file, validated_instructions)
 
             if success:
-                pass
+                logger.info(f"Saved {len(validated_instructions)} custom instructions")
             else:
                 logger.error("Failed to save custom instructions")
 
@@ -161,7 +185,15 @@ class SecureStorage:
             return False
 
     def save_custom_instruction(self, instruction_text: str) -> bool:
-
+        """
+        Save single custom instruction to persistent storage.
+        
+        Args:
+            instruction_text: Single instruction text string
+            
+        Returns:
+            bool: True if successful, False otherwise
+        """
         try:
 
             if not isinstance(instruction_text, str):
@@ -169,14 +201,13 @@ class SecureStorage:
                 return False
 
             instruction_data = {
-            :instruction_text.strip()
+                "instruction": instruction_text.strip()
             }
-
 
             success = self._atomic_write(self.instructions_file, instruction_data)
 
             if success:
-                pass
+                logger.info(f"Saved custom instruction ({len(instruction_text)} characters)")
             else:
                 logger.error("Failed to save custom instruction")
 
@@ -187,9 +218,15 @@ class SecureStorage:
             return False
 
     def load_custom_instructions(self) -> Optional[List[Dict[str, any]]]:
-
+        """
+        Load saved custom instructions.
+        
+        Returns:
+            List of instruction dictionaries or None if no instructions found
+        """
         try:
             if not self.instructions_file.exists():
+                logger.debug("No saved custom instructions found")
                 return None
 
             with open(self.instructions_file, 'r') as f:
@@ -210,8 +247,8 @@ class SecureStorage:
                     continue
 
                 validated_instruction = {
-                :str(instruction.get("text", "")),
-                : bool(instruction.get("enabled", True))
+                    "text": str(instruction.get("text", "")),
+                    "enabled": bool(instruction.get("enabled", True))
                 }
                 validated_instructions.append(validated_instruction)
 
@@ -226,7 +263,12 @@ class SecureStorage:
             return None
 
     def load_custom_instruction(self) -> Optional[str]:
-
+        """
+        Load saved single custom instruction.
+        
+        Returns:
+            Instruction text string or None if no instruction found
+        """
         try:
             if not self.instructions_file.exists():
                 return None
@@ -272,7 +314,7 @@ class SecureStorage:
             return None
 
     def clear_custom_instructions(self) -> bool:
-
+        """Clear saved custom instructions."""
         try:
             if self.instructions_file.exists():
                 self.instructions_file.unlink()
@@ -284,7 +326,7 @@ class SecureStorage:
             return False
 
     def clear_custom_instruction(self) -> bool:
-
+        """Clear saved single custom instruction."""
         try:
             if self.instructions_file.exists():
                 self.instructions_file.unlink()
@@ -296,7 +338,15 @@ class SecureStorage:
             return False
 
     def save_settings(self, settings_data: Dict[str, str]) -> bool:
-
+        """
+        Save global settings.
+        
+        Args:
+            settings_data: Dictionary containing settings data
+            
+        Returns:
+            bool: True if successful, False otherwise
+        """
         try:
 
             if not isinstance(settings_data, dict):
@@ -304,18 +354,17 @@ class SecureStorage:
                 return False
 
             normalized_settings = {
-            :str(settings_data.get("agent_model", "gpt-5-mini")),
-            : str(settings_data.get("ask_model", "gpt-5-mini")),
-            :str(settings_data.get("model", "gpt-5-mini")),
-            : str(settings_data.get("mode", "agent"))
+                "agent_model": str(settings_data.get("agent_model", "gpt-5-mini")),
+                "ask_model": str(settings_data.get("ask_model", "gpt-5-mini")),
+                "model": str(settings_data.get("model", "gpt-5-mini")),
+                "mode": str(settings_data.get("mode", "agent"))
             }
-
 
             success = self._atomic_write(self.settings_file, normalized_settings)
 
             if success:
                 logger.info(
-                )
+                    f"Saved settings: agent_model={normalized_settings['agent_model']}, ask_model={normalized_settings['ask_model']}, mode={normalized_settings['mode']}")
             else:
                 logger.error("Failed to save settings")
 
@@ -326,7 +375,12 @@ class SecureStorage:
             return False
 
     def load_settings(self) -> Optional[Dict[str, str]]:
-
+        """
+        Load saved global settings.
+        
+        Returns:
+            Dictionary containing settings or None if no settings found
+        """
         try:
             if not self.settings_file.exists():
                 logger.debug("No saved settings found, using defaults")
@@ -340,10 +394,10 @@ class SecureStorage:
                 return None
 
             settings = {
-            :str(data.get("agent_model", "gpt-5-mini")),
-            : str(data.get("ask_model", "gpt-5-mini")),
-            :str(data.get("model", "gpt-5-mini")),
-            : str(data.get("mode", "agent"))
+                "agent_model": str(data.get("agent_model", "gpt-5-mini")),
+                "ask_model": str(data.get("ask_model", "gpt-5-mini")),
+                "model": str(data.get("model", "gpt-5-mini")),
+                "mode": str(data.get("mode", "agent"))
             }
 
             return settings
@@ -356,7 +410,7 @@ class SecureStorage:
             return None
 
     def clear_settings(self) -> bool:
-
+        """Clear saved global settings."""
         try:
             if self.settings_file.exists():
                 self.settings_file.unlink()
@@ -365,76 +419,6 @@ class SecureStorage:
 
         except Exception as e:
             logger.error(f"Failed to clear settings: {str(e)}")
-            return False
-
-    def save_api_key(self, api_key: str) -> bool:
-        """Save OpenRouter API key with basic obfuscation."""
-        try:
-            if not isinstance(api_key, str) or not api_key.strip():
-                logger.error("Invalid API key format: expected non-empty string")
-                return False
-
-            # Basic obfuscation: simple character shift (not encryption, just not plaintext)
-            obfuscated = ''.join(chr(ord(c) + 1) if c != '\n' else c for c in api_key)
-            
-            api_key_data = {
-                "api_key": obfuscated
-            }
-
-            success = self._atomic_write(self.api_key_file, api_key_data)
-
-            if success:
-                logger.info("API key saved successfully")
-            else:
-                logger.error("Failed to save API key")
-
-            return success
-
-        except Exception as e:
-            logger.error(f"Failed to save API key: {str(e)}")
-            return False
-
-    def load_api_key(self) -> Optional[str]:
-        """Load OpenRouter API key from storage."""
-        try:
-            if not self.api_key_file.exists():
-                logger.debug("No saved API key found")
-                return None
-
-            with open(self.api_key_file, 'r') as f:
-                data = json.load(f)
-
-            if not isinstance(data, dict):
-                logger.error("Invalid API key file format: expected dict")
-                return None
-
-            obfuscated = data.get("api_key", "")
-            if not obfuscated:
-                logger.warning("API key file is empty")
-                return None
-
-            # De-obfuscate
-            api_key = ''.join(chr(ord(c) - 1) if c != '\n' else c for c in obfuscated)
-
-            return api_key
-
-        except json.JSONDecodeError as e:
-            logger.error(f"Invalid API key file format: {str(e)}")
-            return None
-        except Exception as e:
-            logger.error(f"Failed to load API key: {str(e)}")
-            return None
-
-    def clear_api_key(self) -> bool:
-        """Clear saved OpenRouter API key."""
-        try:
-            if self.api_key_file.exists():
-                self.api_key_file.unlink()
-                logger.info("API key cleared")
-            return True
-
-        except Exception as e:
-            logger.error(f"Failed to clear API key: {str(e)}")
             return False
 
 
