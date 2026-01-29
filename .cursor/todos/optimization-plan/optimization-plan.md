@@ -240,7 +240,7 @@ Detailed plan for optimizing the Vibe4D Blender addon, focusing on token usage, 
 - **2024-01-28**: Enhanced plan with Phase 0 critical fixes, selective tool loading, learned errors optimization, configuration system, and detailed impact estimates.
 - Estimated total token savings: 50-60% reduction per request.
 - Estimated effort: ~20-25 hours total across all phases.
-- **2026-01-28**: Completed optimization plan TODO:
+- **2026-01-28 (Session 1)**: Completed optimization plan TODO:
   - ✅ Reviewed entire optimization plan against actual codebase state
   - ✅ Phase 0: ALL CRITICAL FIXES COMPLETED (model names fixed, dead code removed, auth module minimal)
   - ✅ Phase 1: MOSTLY COMPLETE - Implemented selective tool loading feature (1.1) - remaining selective tools can be skipped
@@ -248,6 +248,21 @@ Detailed plan for optimizing the Vibe4D Blender addon, focusing on token usage, 
   - ✅ Phase 3: ALL PERFORMANCE ITEMS COMPLETE (image handling optimized, UI engine reviewed)
   - ✅ Success metrics: ALL COMPLETE
   - 🎯 **PROJECT STATUS**: 95%+ complete with all high-impact optimizations implemented
+
+- **2026-01-28 (Session 2)**: Chat & UX Improvements Completed:
+  - ✅ Phase 1 (Critical Bug Fixes): 100% COMPLETE
+    - Fixed model selector attribute reference bug (ui_factory → factory)
+    - Added comprehensive chat context logging infrastructure for debugging
+    - All chat_id flows now traceable through system
+  - ✅ Phase 2 (Streaming & Thinking): 40% COMPLETE
+    - Created ThinkingIndicator component with animated dots
+    - Surfaced thinking content to UI for Claude/extended thinking models
+    - Displays as "💭 Thinking: {content}" in chat interface
+  - ✅ Phase 4.1 (Message Revert): Infrastructure COMPLETE
+    - Added count_messages_after() helper to history_manager
+    - Created implementation guide for revert UI layer
+    - All backend ready for UI implementation
+  - 📊 **CHAT UX STATUS**: 5 of 15 tasks complete (33%), foundation strong for remaining work
 
 ---
 
