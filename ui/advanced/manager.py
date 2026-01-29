@@ -166,6 +166,9 @@ class UIManager:
         self._last_sent_prompt = None
         self._thinking_content_shown = False
         
+        self._api_error_retry_count = 0
+        self._api_error_last_prompt = None
+        
         self._api_throttle_last_update = 0.0
         self._api_throttle_timer_pending = False
         self._current_component_start_index = 0
@@ -833,6 +836,10 @@ class UIManager:
         def complete_generation():
             try:
                 import bpy
+                
+                # Reset retry counter on successful completion
+                self._api_error_retry_count = 0
+                self._api_error_last_prompt = None
 
                 if hasattr(response, '_completion_processed') and response._completion_processed:
                     logger.debug("Completion already processed for this response, skipping duplicate")
@@ -1083,8 +1090,54 @@ class UIManager:
         def handle_error():
             try:
                 import bpy
+                import time
 
                 logger.error(f"API error: {error}")
+                
+                # Check if error is retryable and we haven't exceeded retry limit
+                retryable = False
+                retry_delay = 1.0
+                error_str = str(error).lower()
+                
+                if ("timeout" in error_str or "connection" in error_str or 
+                    "failed to connect" in error_str or "network" in error_str):
+                    retryable = True
+                    retry_delay = 2.0 ** self._api_error_retry_count  # Exponential backoff
+                elif ("rate" in error_str or "429" in error_str or "too many" in error_str):
+                    retryable = True
+                    retry_delay = 30.0  # Rate limit: wait 30 seconds
+                elif ("503" in error_str or "502" in error_str or "500" in error_str):
+                    retryable = True
+                    retry_delay = 5.0  # Server error: wait 5 seconds
+                
+                # Attempt automatic retry if retryable and within limit
+                if retryable and self._api_error_retry_count < 3 and self._last_sent_prompt:
+                    self._api_error_retry_count += 1
+                    attempt_msg = f"⚡ **Retrying** (attempt {self._api_error_retry_count}/3) after {int(retry_delay)}s..."
+                    
+                    if self.components:
+                        self.factory.add_error_message_to_scrollview(self.components, attempt_msg)
+                    
+                    logger.info(f"Scheduling retry {self._api_error_retry_count}/3 after {retry_delay}s")
+                    
+                    def retry_request():
+                        """Attempt to resend the request."""
+                        try:
+                            if self._is_generating:
+                                logger.info(f"Retrying generation with prompt: '{self._last_sent_prompt[:50]}...'")
+                                self._start_real_api_generation(self._last_sent_prompt)
+                        except Exception as retry_error:
+                            logger.error(f"Retry failed: {retry_error}")
+                            # Fall through to normal error handling
+                            self._handle_api_error(retry_error)
+                        return None
+                    
+                    try:
+                        bpy.app.timers.register(retry_request, first_interval=retry_delay)
+                    except Exception as timer_error:
+                        logger.error(f"Failed to schedule retry: {timer_error}")
+                    
+                    return None
 
                 if self._conversation_tracking and not self._conversation_tracking['conversation_saved']:
                     try:
@@ -2710,53 +2763,40 @@ class UIManager:
     def _get_tool_status_block(self, tool_name: str, status: str, success: bool = True) -> str:
         """Generate appropriate status block text for tool events."""
         try:
+            tool_descriptions = {
+                "execute": ("Writing and executing code", "Code executed successfully", "Code execution failed"),
+                "query": ("Querying scene data", "Scene data retrieved", "Scene query failed"),
+                "web_search_preview": ("Searching the web", "Found search results", "Web search failed"),
+                "custom_props": ("Reading object properties", "Properties retrieved", "Property reading failed"),
+                "render_settings": ("Reading render settings", "Render settings retrieved", "Render settings read failed"),
+                "scene_graph": ("Analyzing scene hierarchy", "Scene hierarchy analyzed", "Scene analysis failed"),
+                "nodes_graph": ("Analyzing material nodes", "Material nodes analyzed", "Nodes analysis failed"),
+                "viewport": ("Capturing viewport image", "Viewport captured", "Viewport capture failed"),
+                "see_viewport": ("Capturing viewport image", "Viewport captured", "Viewport capture failed"),
+                "add_viewport_render": ("Capturing viewport image", "Viewport captured", "Viewport capture failed"),
+                "see_render": ("Rendering scene", "Render completed", "Render failed"),
+            }
+            
+            if tool_name in tool_descriptions:
+                desc = tool_descriptions[tool_name]
+                if status == "started":
+                    return f"🔄 **{desc[0]}**..."
+                elif status == "completed":
+                    msg = desc[2] if not success else desc[1]
+                    icon = "❌" if not success else "✓"
+                    return f"{icon} {msg}"
+            
             if status == "started":
-                if tool_name == "execute":
-                    return "[Writing code]"
-                elif tool_name == "query":
-                    return "[Reading scene]"
-                elif tool_name == "web_search_preview":
-                    return "[Searching web]"
-                elif tool_name == "custom_props":
-                    return "[Reading properties]"
-                elif tool_name == "render_settings":
-                    return "[Reading render settings]"
-                elif tool_name == "scene_graph":
-                    return "[Analyzing scene]"
-                elif tool_name == "nodes_graph":
-                    return "[Analyzing nodes]"
-                elif tool_name in ["viewport", "see_viewport", "add_viewport_render"]:
-                    return "[Capturing viewport]"
-                elif tool_name == "see_render":
-                    return "[Rendering scene]"
-                elif "image" in tool_name.lower():
-                    return "[Analyzing image]"
+                if "image" in tool_name.lower():
+                    return "🔄 **Analyzing image**..."
                 else:
-                    return f"[Using tool]"
-
+                    return f"🔄 **Processing**..."
             elif status == "completed":
-                if tool_name == "execute":
-                    return "[Code executed]" if success else "[Code execution failed]"
-                elif tool_name == "query":
-                    return "[Scene read]" if success else "[Scene reading failed]"
-                elif tool_name == "web_search_preview":
-                    return "[Found results]" if success else "[Web search failed]"
-                elif tool_name == "custom_props":
-                    return "[Properties read]" if success else "[Properties reading failed]"
-                elif tool_name == "render_settings":
-                    return "[Render settings read]" if success else "[Render settings reading failed]"
-                elif tool_name == "scene_graph":
-                    return "[Scene analyzed]" if success else "[Scene analysis failed]"
-                elif tool_name == "nodes_graph":
-                    return "[Nodes analyzed]" if success else "[Nodes analysis failed]"
-                elif tool_name in ["viewport", "see_viewport", "add_viewport_render"]:
-                    if success:
-                        return "[Viewport captured]"
-                    else:
-                        return "[Viewport capture failed]"
-                elif tool_name == "see_render":
-                    if success:
-                        return "[Render captured]"
+                return "✓ Completed" if success else "❌ Failed"
+                
+        except Exception as e:
+            logger.error(f"Error in _get_tool_status_block: {e}")
+            return "[Processing]" if status == "started" else "[Done]"
                     else:
                         return "[Render failed]"
                 elif "image" in tool_name.lower():

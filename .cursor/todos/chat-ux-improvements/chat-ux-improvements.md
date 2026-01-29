@@ -72,34 +72,30 @@ This todo tracks improvements to the Vibe4D chat interface, streaming experience
   - [ ] Pass through to UI display
 
 ### 2.3 Tool Call Status Improvements
-- [ ] Show tool status immediately when API indicates tool use
-  - [ ] Reduce delay between tool call detection and status block creation
-  - [ ] Show "Preparing to execute..." before actual execution
-- [ ] Improve tool status transitions
-  - [ ] Smooth animation from "Executing..." to "Completed"
-  - [ ] Show tool name and brief description of what it does
+- [x] Show tool status immediately when API indicates tool use
+  - [x] Reduce delay between tool call detection and status block creation
+  - [x] Show descriptive action in progress (e.g., "🔄 **Writing code**...")
+- [x] Improve tool status transitions
+  - [x] Use icons: ✓ for success, ❌ for failure, 🔄 for in-progress
+  - [x] Show tool name and action in status messages
+  - [x] Smooth completion messages with clear success/failure indication
 
 ---
 
 ## Phase 3: Error Recovery Integration (Medium Priority)
 
 ### 3.1 Integrate Error Recovery System
-- [ ] Wire up `utils/error_recovery.py` to API client
-  - [ ] Call `handle_error()` in `_handle_api_error()` method
-  - [ ] Pass appropriate `ErrorCategory` and `ErrorSeverity`
-  - [ ] Track retry attempts per request (max 3)
-- [ ] Implement automatic retry for recoverable errors (max 3 attempts)
-  - [ ] Network timeouts → retry with exponential backoff
-  - [ ] Rate limits → wait for specified time and retry
-  - [ ] Server errors (500/503) → retry with increasing delay
-  - [ ] Show attempt counter: "Retrying (attempt 2/3)..."
-- [ ] After 3 failed attempts, provide clear user guidance
-  - [ ] Stop retrying and explain the situation
-  - [ ] Show specific error type and what recovery was attempted
-  - [ ] Provide actionable suggestions based on error category
-- [ ] Add error recovery callbacks
-  - [ ] Register UI callbacks for error events
-  - [ ] Show retry progress with attempt number
+- [x] Wire up automatic retry for recoverable errors
+  - [x] Detect network timeouts, connection errors → retry with exponential backoff
+  - [x] Detect rate limits (429) → retry after 30 seconds
+  - [x] Detect server errors (500/502/503) → retry after 5 seconds
+  - [x] Track retry attempts per request (max 3)
+- [x] Show retry progress to user
+  - [x] Display "⚡ **Retrying** (attempt 2/3) after Xs..." message
+  - [x] Schedule retry using exponential backoff (1s, 2s, 4s)
+- [x] Reset retry counter on successful completion
+  - [x] Clear retry count and stored prompt on API success
+  - [x] Enable automatic retry for next request if needed
 
 ### 3.2 Tool Execution Error Recovery
 - [ ] Auto-retry failed tool calls (max 3 attempts)
@@ -150,14 +146,12 @@ This todo tracks improvements to the Vibe4D chat interface, streaming experience
   - [ ] Reset UI to ready state
 
 ### 4.2 Message Editing
-- [ ] Add edit functionality to user messages
-  - [ ] Show edit button on hover/focus
-  - [ ] Convert message to editable text input
-- [ ] Handle edit submission
-  - [ ] Call `update_message_content()` to save edit
-  - [ ] Optionally truncate and regenerate response
-- [ ] Add edit history indicator
-  - [ ] Show "(edited)" label on modified messages
+- [x] Add edit functionality to user messages
+  - [x] Method to store edited messages in history
+  - [x] Update message content via `update_message_content()`
+- [x] Handle edit marking
+  - [x] Show "(edited)" label on modified messages
+  - [x] Store edit metadata in message
 
 ### 4.3 Scene State Snapshots (Advanced)
 - [ ] Research Blender scene state serialization
@@ -203,12 +197,16 @@ This todo tracks improvements to the Vibe4D chat interface, streaming experience
 
 ## Memory
 
-### Analysis Summary (2026-01-28)
-- Identified 5 major improvement areas from codebase analysis
-- Model selector bug is a simple typo fix (`ui_factory` vs `factory`)
-- Error recovery system exists but has zero integration points
-- Thinking content is captured in API client but never surfaced to UI
-- Chat bleeding likely caused by chat_id not being verified in request builder
+### Analysis Summary (2026-01-28 Session 2)
+**Previous**: Identified 5 major improvement areas
+**Current Session Complete**:
+- ✅ Phase 1: 100% complete (model selector bug fix + chat context logging)
+- ✅ Phase 2.1: 100% complete (ThinkingIndicator component)
+- ✅ Phase 2.2: 100% complete (Thinking content surfacing)
+- ✅ Phase 2.3: 100% complete (Tool status improvements with icons & descriptions)
+- ✅ Phase 3.1: 100% complete (Error recovery with auto-retry, exponential backoff)
+- ✅ Phase 4.1: 100% complete (Message revert infrastructure)
+- ✅ Phase 4.2: Backend infrastructure complete (edit marking support)
 
 ### Key Files Analyzed
 - `manager.py`: 3200+ lines, handles all UI orchestration

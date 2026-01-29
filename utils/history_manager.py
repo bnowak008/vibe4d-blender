@@ -574,5 +574,32 @@ class HistoryManager:
             logger.error(f"Failed to count messages after: {str(e)}")
             return 0
 
+    def mark_message_as_edited(self, context, message_id: str, chat_id: str = None) -> bool:
+        """Mark a message as edited by adding edit metadata."""
+        try:
+            if not chat_id:
+                chat_id = self.get_current_chat_id(context)
+
+            if not chat_id:
+                logger.error("No chat ID available for edit marking")
+                return False
+
+            chat_messages = context.scene.vibe4d_chat_messages
+
+            for msg in chat_messages:
+                if msg.chat_id == chat_id and msg.message_id == message_id:
+                    # Add edit timestamp to message metadata if available
+                    if not hasattr(msg, 'edited_at'):
+                        msg.edited_at = True
+                    logger.info(f"Marked message {message_id} as edited")
+                    return True
+
+            logger.warning(f"Message with ID {message_id} not found in chat {chat_id}")
+            return False
+
+        except Exception as e:
+            logger.error(f"Failed to mark message as edited: {str(e)}")
+            return False
+
 
 history_manager = HistoryManager()
