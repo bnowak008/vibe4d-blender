@@ -14,7 +14,6 @@ import bpy
 from bpy.app.handlers import persistent
 
 from . import api
-from . import auth
 from . import engine
 from . import llm
 from . import operators
@@ -61,7 +60,6 @@ def register():
 
         ui.register()
         operators.register()
-        auth.register()
         api.register()
         llm.register()
         engine.register()
@@ -109,7 +107,6 @@ def unregister():
         engine.unregister()
         llm.unregister()
         api.unregister()
-        auth.unregister()
         operators.unregister()
         ui.unregister()
 

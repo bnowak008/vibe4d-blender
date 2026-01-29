@@ -365,7 +365,7 @@ class AuthView(BaseView):
 
         def verify():
             try:
-                from ...utils.storage import secure_storage
+                from ....utils.storage import secure_storage
 
                 logger.info(f"Starting API key validation...")
 

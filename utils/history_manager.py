@@ -194,6 +194,8 @@ class HistoryManager:
                 return []
 
             chat_messages = context.scene.vibe4d_chat_messages
+            
+            logger.debug(f"🔍 get_chat_messages: Filtering {len(chat_messages)} total messages for chat_id='{chat_id}'")
 
             indexed_messages = []
             for i, msg in enumerate(chat_messages):
@@ -250,9 +252,9 @@ class HistoryManager:
             messages = [msg_dict for index, msg_dict in indexed_messages]
 
             if messages:
-                logger.debug(f"Found {len(messages)} messages for chat {chat_id} in scene {context.scene.name}")
+                logger.debug(f"✓ Returning {len(messages)} messages for chat {chat_id} in scene {context.scene.name}")
             else:
-                logger.debug(f"No messages found for chat {chat_id} in scene {context.scene.name}")
+                logger.debug(f"⚠️ No messages found for chat {chat_id} in scene {context.scene.name}")
 
             return messages
 
@@ -539,6 +541,38 @@ class HistoryManager:
         except Exception as e:
             logger.error(f"Failed to update message content: {str(e)}")
             return False
+
+    def count_messages_after(self, context, message_id: str, chat_id: str = None) -> int:
+        """Count how many messages would be removed if truncating from message_id."""
+        try:
+            if not chat_id:
+                chat_id = self.get_current_chat_id(context)
+
+            if not chat_id:
+                return 0
+
+            chat_messages = context.scene.vibe4d_chat_messages
+
+            target_index = -1
+            for i, msg in enumerate(chat_messages):
+                if msg.chat_id == chat_id and msg.message_id == message_id:
+                    target_index = i
+                    break
+
+            if target_index == -1:
+                return 0
+
+            count = 0
+            for i in range(len(chat_messages) - 1, target_index, -1):
+                msg = chat_messages[i]
+                if msg.chat_id == chat_id:
+                    count += 1
+
+            return count
+
+        except Exception as e:
+            logger.error(f"Failed to count messages after: {str(e)}")
+            return 0
 
 
 history_manager = HistoryManager()

@@ -8,6 +8,7 @@ from . import execution
 from . import history
 from . import instructions
 from . import keymap
+from . import model_selector
 from . import ui
 
 classes = []
@@ -18,6 +19,7 @@ classes.extend(bridge.classes)
 classes.extend(instructions.classes)
 classes.extend(execution.classes)
 classes.extend(history.classes)
+classes.extend(model_selector.classes)
 classes.extend(ui.classes)
 
 __all__ = ['classes']
@@ -25,7 +27,16 @@ __all__ = ['classes']
 
 def register():
     for cls in classes:
-        bpy.utils.register_class(cls)
+        try:
+            if hasattr(bpy.types, cls.__name__):
+                bpy.utils.unregister_class(cls)
+        except (RuntimeError, ValueError):
+            pass
+        
+        try:
+            bpy.utils.register_class(cls)
+        except ValueError:
+            pass
 
     # Register debug console with its properties
     debug_console.register()
@@ -42,5 +53,5 @@ def unregister():
     for cls in reversed(classes):
         try:
             bpy.utils.unregister_class(cls)
-        except:
+        except (RuntimeError, ValueError):
             pass

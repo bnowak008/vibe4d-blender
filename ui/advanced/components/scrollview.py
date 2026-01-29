@@ -61,6 +61,8 @@ class ScrollView(UIComponent):
         self.scroll_speed = 90
         self.smooth_scrolling = True
 
+        self.on_user_scroll = None
+
         self.apply_themed_style("scrollview")
 
         self.add_event_handler(EventType.MOUSE_WHEEL, self._on_mouse_wheel)
@@ -101,7 +103,7 @@ class ScrollView(UIComponent):
                 try:
                     child.cleanup()
                 except Exception as e:
-                    logger.debug(f"Error cleaning up child component during removal: {e}")
+                    logger.warning(f"Error cleaning up child component during removal: {e}")
 
             self.children.remove(child)
             self._update_content_bounds()
@@ -114,7 +116,7 @@ class ScrollView(UIComponent):
                 try:
                     child.cleanup()
                 except Exception as e:
-                    logger.debug(f"Error cleaning up child component: {e}")
+                    logger.warning(f"Error cleaning up child component: {e}")
 
         self.children.clear()
         self._update_content_bounds()
@@ -125,8 +127,6 @@ class ScrollView(UIComponent):
             self.content_bounds = Bounds(0, 0, self.bounds.width, self.bounds.height)
             self.max_scroll_x = 0
             self.max_scroll_y = 0
-            logger.debug(
-                f"ScrollView no children: content_bounds={self.content_bounds}, max_scroll_y={self.max_scroll_y}")
             return
 
         min_x = min(child.bounds.x for child in self.children)
@@ -150,10 +150,6 @@ class ScrollView(UIComponent):
                 max_x - min_x,
                 max_y - min_y
             )
-
-        logger.debug(
-            f"ScrollView content updated: children={len(self.children)}, content_bounds={self.content_bounds}, scrollview_bounds={self.bounds}")
-
         self._update_scroll_limits()
 
     def _update_scroll_limits(self):
@@ -175,9 +171,6 @@ class ScrollView(UIComponent):
 
         self.max_scroll_x = max(0, self.content_bounds.width - available_width)
         self.max_scroll_y = max(0, self.content_bounds.height - available_height)
-
-        logger.debug(
-            f"ScrollView scroll limits: max_scroll_x={self.max_scroll_x}, max_scroll_y={self.max_scroll_y}, content_size=({self.content_bounds.width}, {self.content_bounds.height}), available_size=({available_width}, {available_height})")
 
         self.scroll_x = max(0, min(self.scroll_x, self.max_scroll_x))
         self.scroll_y = max(0, min(self.scroll_y, self.max_scroll_y))
@@ -253,13 +246,10 @@ class ScrollView(UIComponent):
         if 'wheel_direction' in event.data:
 
             wheel_delta = 1 if event.data['wheel_direction'] == 'DOWN' else -1
-            logger.debug(f"ScrollView wheel event: direction={event.data['wheel_direction']}, delta={wheel_delta}")
         elif 'wheel_delta' in event.data:
 
             wheel_delta = event.data['wheel_delta']
-            logger.debug(f"ScrollView wheel event: wheel_delta={wheel_delta}")
         else:
-            logger.debug("ScrollView wheel event: no wheel data found")
             return False
 
         if self.scroll_direction in [ScrollDirection.VERTICAL, ScrollDirection.BOTH]:
@@ -276,11 +266,12 @@ class ScrollView(UIComponent):
             if old_scroll_y != self.scroll_y:
                 self._update_scrollbar_bounds()
                 self.cursor_type = CursorType.SCROLL_Y
-                logger.debug(
-                    f"ScrollView vertical scroll: {old_scroll_y} -> {self.scroll_y} (reverse: {self.reverse_y_coordinate}, max: {self.max_scroll_y})")
+                if self.on_user_scroll:
+                    try:
+                        self.on_user_scroll(self.is_at_bottom())
+                    except Exception as e:
+                        logger.warning(f"Error in on_user_scroll callback: {e}")
                 return True
-            else:
-                logger.debug(f"ScrollView scroll unchanged: {self.scroll_y} (max: {self.max_scroll_y})")
 
         return False
 
@@ -323,6 +314,11 @@ class ScrollView(UIComponent):
                                     min(self.drag_start_scroll_y + scroll_ratio * self.max_scroll_y, self.max_scroll_y))
 
             self._update_scrollbar_bounds()
+            if self.on_user_scroll:
+                try:
+                    self.on_user_scroll(self.is_at_bottom())
+                except Exception as e:
+                    logger.warning(f"Error in on_user_scroll callback: {e}")
             return True
 
         if self.is_dragging_horizontal_thumb:
@@ -389,6 +385,20 @@ class ScrollView(UIComponent):
             self.scroll_to(y=self.max_scroll_y)
         else:
             self.scroll_to(y=0)
+
+    def is_at_bottom(self, threshold: int = 5) -> bool:
+        """Check if scrollview is at or near the bottom of content.
+        
+        Args:
+            threshold: Pixel tolerance for "near bottom" detection (default 5px)
+            
+        Returns:
+            True if scroll position is at or near bottom of content
+        """
+        if self.reverse_y_coordinate:
+            return self.scroll_y >= (self.max_scroll_y - threshold)
+        else:
+            return self.scroll_y <= threshold
 
     def scroll_to_child(self, child: UIComponent):
         """Scroll to make a child component visible."""

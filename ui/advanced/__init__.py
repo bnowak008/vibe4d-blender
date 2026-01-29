@@ -72,6 +72,32 @@ def register():
     import bpy
     bpy.app.timers.register(delayed_viewport_button_enable, first_interval=1.0)
 
+    def open_ui_by_default():
+        try:
+            from .manager import ui_manager
+
+            if ui_manager.is_ui_active():
+                return None
+
+            context = bpy.context
+            screen = getattr(context, "screen", None)
+            if not screen:
+                return 0.5
+
+            view3d_area = next((area for area in screen.areas if area.type == 'VIEW_3D'), None)
+            if not view3d_area:
+                return 0.5
+
+            with context.temp_override(area=view3d_area):
+                bpy.ops.vibe4d.show_advanced_ui('INVOKE_DEFAULT')
+
+            return None
+        except Exception as e:
+            logger.error(f"Failed to auto-open UI: {e}")
+            return None
+
+    bpy.app.timers.register(open_ui_by_default, first_interval=1.5)
+
 
 def unregister():
     """Unregister the advanced UI system."""

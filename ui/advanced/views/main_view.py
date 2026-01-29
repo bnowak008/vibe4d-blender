@@ -6,9 +6,10 @@ import logging
 import re
 from typing import Dict, Any
 
+import bpy
+
 from .base_view import BaseView
-from ..components import Label, TextInput
-from ..components.dropdown import ModelDropdown
+from ..components import Label, TextInput, Button
 from ..components.icon_button import IconButton
 from ..components.scrollview import ScrollView, ScrollDirection
 from ..components.send_button import SendButton
@@ -330,36 +331,18 @@ class MainView(BaseView):
         send_button_corner_radius = self.SEND_BUTTON_CORNER_RADIUS
         send_button_spacing = self.SEND_BUTTON_SPACING
 
-        model_options = ["Claude Sonnet 4.5", "GPT 5", "GPT 5 Mini"]
-        model_dropdown = ModelDropdown(
-            model_options,
+        current_model_id = getattr(bpy.context.scene, 'vibe4d_model', 'openai/gpt-4o')
+        
+        model_button = Button(
+            current_model_id,
             0, 0, self.DROPDOWN_WIDTH, self.DROPDOWN_HEIGHT,
-            on_change=self.callbacks.get('on_model_change')
+            corner_radius=Styles.get_dropdown_corner_radius(),
+            on_click=self._handle_model_button_click
         )
+        model_button.text_align = "left"
+        model_button.style.padding = Styles.get_dropdown_padding_horizontal()
 
-        try:
-            import bpy
-            context = bpy.context
-
-            current_model = getattr(context.scene, 'vibe4d_model', 'gpt-5-mini')
-
-            model_reverse_mapping = {
-                "claude-sonnet-4-5": "Claude Sonnet 4.5",
-                "gpt-5": "GPT 5",
-                "gpt-5-mini": "GPT 5 Mini"
-            }
-
-            display_model = model_reverse_mapping.get(current_model, "GPT 5 Mini")
-
-            if display_model in model_options:
-                model_dropdown.selected_index = model_options.index(display_model)
-            else:
-                model_dropdown.selected_index = 1
-
-        except Exception as e:
-            model_dropdown.selected_index = 1
-
-        components['model_dropdown'] = model_dropdown
+        components['model_dropdown'] = model_button
 
         button_size = self.HEADER_ICON_BUTTON_SIZE
         button_corner_radius = self.HEADER_ICON_BUTTON_CORNER_RADIUS
@@ -370,10 +353,13 @@ class MainView(BaseView):
                                     corner_radius=button_corner_radius, on_click=self._handle_history_click)
         settings_button = IconButton("settings", 0, 0, button_size, button_size,
                                      corner_radius=button_corner_radius, on_click=self._handle_settings_click)
+        close_button = IconButton("stop", 0, 0, button_size, button_size,
+                                  corner_radius=button_corner_radius, on_click=self._handle_close_click)
 
         components['add_button'] = add_button
         components['history_button'] = history_button
         components['settings_button'] = settings_button
+        components['close_button'] = close_button
 
         message_scrollview = ScrollView(0, 0, 600, 400, reverse_y_coordinate=False)
 
@@ -446,6 +432,7 @@ class MainView(BaseView):
         self.layout_manager.add_component(layouts['header_buttons'], components['add_button'])
         self.layout_manager.add_component(layouts['header_buttons'], components['history_button'])
         self.layout_manager.add_component(layouts['header_buttons'], components['settings_button'])
+        self.layout_manager.add_component(layouts['header_buttons'], components['close_button'])
 
         self.layout_manager.add_component(
             layouts['message_area'],
@@ -674,6 +661,10 @@ class MainView(BaseView):
 
             from ....utils.history_manager import history_manager
             new_chat_id = history_manager.create_new_chat(context)
+            
+            current_chat_id = getattr(context.scene, 'vibe4d_current_chat_id', '')
+            current_text_input = getattr(context.scene, 'vibe4d_current_text_input', '')
+            logger.info(f"✓ New chat created: chat_id='{new_chat_id}', scene_chat_id='{current_chat_id}', text_input_cleared={len(current_text_input) == 0}")
 
         except Exception as e:
             logger.error(f"Failed to start new chat: {str(e)}")
@@ -700,6 +691,13 @@ class MainView(BaseView):
 
         if self.callbacks.get('on_settings'):
             self.callbacks['on_settings']()
+
+    def _handle_close_click(self):
+        """Handle close button click - close the overlay."""
+        try:
+            bpy.ops.vibe4d.close_advanced_ui()
+        except Exception as e:
+            logger.error(f"Failed to close UI: {e}")
 
     def _setup_unfocus_handlers(self, components: Dict[str, Any]):
         """Set up click handlers to unfocus text input for components that don't have specific handlers."""
@@ -1402,3 +1400,16 @@ class MainView(BaseView):
         except Exception as e:
             logger.error(f"Failed to extract content from message: {str(e)}")
             return str(message)
+
+    def _handle_model_button_click(self):
+        """Open native Blender model selector popup."""
+        try:
+            bpy.ops.vibe4d.select_model('INVOKE_DEFAULT')
+        except Exception as e:
+            logger.error(f"Error opening model selector: {e}")
+
+    def _update_model_button_text(self):
+        """Update the model button text to show current model."""
+        if 'model_dropdown' in self.components:
+            current_model = getattr(bpy.context.scene, 'vibe4d_model', 'openai/gpt-4o')
+            self.components['model_dropdown'].set_text(current_model)

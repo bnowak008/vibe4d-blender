@@ -56,14 +56,20 @@ class ToolsManager :
 
     def handle_tool_call (self ,tool_name :str ,arguments :Dict [str ,Any ],context )->Tuple [bool ,Any ]:
         """Handle a tool call."""
+        logger.info(f"handle_tool_call: tool={tool_name}, available tools={list(self.tools.keys())}")
         if tool_name not in self .tools :
-            return False ,f"Unknown tool: {tool_name}"
+            logger.error(f"Unknown tool: {tool_name}")
+            return False ,{"result": f"Unknown tool: {tool_name}", "status": "error"}
 
         try :
-            return self .tools [tool_name ](arguments ,context )
+            result = self .tools [tool_name ](arguments ,context )
+            logger.info(f"Tool {tool_name} executed successfully: {type(result)}")
+            return result
         except Exception as e :
+            import traceback
             logger .error (f"Error in tool '{tool_name}': {str(e)}")
-            return False ,str (e )
+            logger.error(traceback.format_exc())
+            return False ,{"result": str(e), "status": "error"}
 
     def _execute_tool (self ,arguments :Dict [str ,Any ],context )->Tuple [bool ,Any ]:
         """Execute Python code."""
@@ -927,9 +933,14 @@ class ToolsManager :
             "name":mat .name ,
             "use_nodes":mat .use_nodes ,
             "users":mat .users ,
-            "blend_method":mat .blend_method ,
-            "shadow_method":mat .shadow_method 
+            "blend_method":mat .blend_method 
             }
+            
+            # Add shadow method only if available (Blender version dependent)
+            if hasattr(mat, 'shadow_method'):
+                mat_data["shadow_method"] = mat.shadow_method
+            elif hasattr(mat, 'shadow_cast_method'):
+                mat_data["shadow_method"] = mat.shadow_cast_method
             
             properties ={}
             if hasattr (mat ,'diffuse_color'):

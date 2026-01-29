@@ -20,6 +20,12 @@ from .theme import theme_manager
 from .types import Bounds, CursorType
 from .ui_factory import ViewState
 from .ui_state_manager import ui_state_manager
+from .performance import (
+    intelligent_redraw_manager, gpu_texture_pool, performance_monitor,
+    FrameRateLimiter, ComponentChangeTracker, IntelligentRedrawManager
+)
+from .component_lifecycle import component_lifecycle_manager
+from .gpu_resource_manager import gpu_resource_manager
 from ...utils.logger import logger
 
 if TYPE_CHECKING:
@@ -158,6 +164,12 @@ class UIManager:
         self._last_tool_call_state = None
         self._content_after_tool_call = False
         self._last_sent_prompt = None
+        self._thinking_content_shown = False
+        
+        self._api_throttle_last_update = 0.0
+        self._api_throttle_timer_pending = False
+        self._current_component_start_index = 0
+        self._pending_response = None
 
         self._tool_completion_blocks_created = set()
 
@@ -167,12 +179,14 @@ class UIManager:
 
         self._conversation_tracking = {
             'user_message': None,
-            'assistant_message_id': None,
+            'assistant_message': None,
             'tool_calls': [],
             'tool_responses': [],
             'final_content': None,
             'conversation_saved': False
         }
+
+        self._is_scroll_locked_to_bottom = True
 
         self.factory.set_view_change_callback(self._recreate_ui_for_view_change)
 
@@ -181,6 +195,21 @@ class UIManager:
 
         self._ui_recreation_in_progress = False
         self._ui_recreation_lock_start_time = None
+
+        # Performance optimization: Intelligent redraw system
+        self._dirty_regions = []  # List of dirty regions that need redrawing
+        self._component_change_tracker = {}  # Track component changes for selective updates
+        self._last_component_states = {}  # Cache component states for change detection
+        self._redraw_requested = False  # Flag to prevent multiple redraw requests
+        self._frame_rate_limiter = FrameRateLimiter(30)  # 30 FPS limit
+        
+        # Performance metrics
+        self._performance_metrics = {
+            'frame_times': [],
+            'redraw_count': 0,
+            'component_updates': 0,
+            'memory_usage': 0
+        }
 
     def set_performance_level(self, level: str):
         """Set the performance optimization level."""
@@ -385,10 +414,20 @@ class UIManager:
             self.factory.clear_send_text(self.components)
 
             self._is_generating = True
+            self._is_scroll_locked_to_bottom = True
             self._last_content_length = 0
             self._last_tool_call_state = None
             self._content_after_tool_call = False
+            self._current_component_start_index = 0
+            self._api_throttle_timer_pending = False
+            self._pending_response = None
+            self._thinking_content_shown = False
             self.factory._set_send_button_mode(False)
+
+            view = self.factory.views.get(self.factory.current_view)
+            if view and hasattr(view, 'get_message_scrollview'):
+                message_scrollview = view.get_message_scrollview()
+                self._ensure_scroll_callback_setup(message_scrollview)
 
             self._current_ai_component = self.factory.add_markdown_message_to_scrollview(self.components, "",
                                                                                          is_ai_response=True)
@@ -411,13 +450,16 @@ class UIManager:
             self._last_sent_prompt = prompt
 
             from ...llm.request_builder import LLMRequestBuilder
-            from ...api.openrouter_client import openrouter_client
+            from ...api.enhanced_openrouter_client import enhanced_openrouter_client
             from ...utils.storage import secure_storage
 
-            if not openrouter_client.is_ready_for_new_request():
-                logger.info("OpenRouter client is busy or has active connection, waiting...")
+            if not enhanced_openrouter_client.is_ready_for_new_request():
+                logger.info("Enhanced OpenRouter client is busy or has active connection, waiting...")
 
             context = bpy.context
+            
+            current_chat_id = getattr(context.scene, 'vibe4d_current_chat_id', '')
+            logger.info(f"🚀 Starting API generation for chat_id='{current_chat_id}' in scene '{context.scene.name if context.scene else 'None'}'")
 
             api_key = secure_storage.load_openrouter_api_key()
             if not api_key:
@@ -425,7 +467,7 @@ class UIManager:
                 self._handle_api_error("Please set your OpenRouter API key in settings")
                 return
 
-            openrouter_client.set_api_key(api_key)
+            enhanced_openrouter_client.set_api_key(api_key)
 
             selected_model = getattr(context.scene, 'vibe4d_model', 'gpt-4o-mini')
 
@@ -437,9 +479,9 @@ class UIManager:
                 model=selected_model
             )
 
-            self._openrouter_client = openrouter_client
+            self._openrouter_client = enhanced_openrouter_client
 
-            success = openrouter_client.send_prompt_request(
+            success = enhanced_openrouter_client.send_prompt_request(
                 request_data=request,
                 on_progress=self._handle_api_progress,
                 on_complete=self._handle_api_complete,
@@ -458,311 +500,335 @@ class UIManager:
             self._handle_api_error(f"Failed to start generation: {str(e)}")
 
     def _handle_api_progress(self, response):
-        """Handle streaming progress updates from the API."""
-
-        def update_ui():
+        """Handle streaming progress updates from API with optimized throttling."""
+        try:
+            content_len = len(getattr(response, 'output_content', '') or '')
+            logger.debug(f"_handle_api_progress called: content_len={content_len}, timer_pending={self._api_throttle_timer_pending}")
+            
+            self._pending_response = response
+            
+            if self._api_throttle_timer_pending:
+                logger.debug("Timer already pending, storing response for next update")
+                return
+            
+            # Reduced throttling for smoother streaming - 30 FPS instead of 10 FPS
+            target_fps = 30.0
+            target_interval = 1.0 / target_fps
+            current_time = time.time()
+            time_since_last = current_time - self._api_throttle_last_update
+            
+            # Allow immediate updates for significant content changes
+            if content_len > self._last_content_length + 50:  # Significant new content
+                delay = 0.0
+                logger.debug("Significant content change, immediate update")
+            elif time_since_last >= target_interval:
+                delay = 0.0
+            else:
+                delay = target_interval - time_since_last
+            
             try:
-                if not self._is_generating:
-                    return None
+                self._api_throttle_timer_pending = True
+                bpy.app.timers.register(self._do_api_progress_update, first_interval=delay)
+                logger.debug(f"Registered progress timer with delay={delay:.3f}")
+            except Exception as timer_error:
+                logger.error(f"Failed to register progress timer: {timer_error}")
+                self._api_throttle_timer_pending = False
+                # Fallback: process immediately if timer fails
+                try:
+                    self._do_api_progress_update()
+                except Exception as fallback_error:
+                    logger.error(f"Fallback progress update failed: {fallback_error}")
+        except Exception as e:
+            logger.error(f"Error in _handle_api_progress: {e}")
+            import traceback
+            logger.error(traceback.format_exc())
+    
+    def _do_api_progress_update(self):
+        """Perform the actual UI update for API progress (called from timer)."""
+        try:
+            self._api_throttle_timer_pending = False
+            self._api_throttle_last_update = time.time()
+            
+            response = self._pending_response
+            if response is None:
+                logger.debug("No pending response to process")
+                return None
+                
+            if not self._is_generating:
+                logger.warning("Not generating - skipping progress update (generation may have been cancelled or completed)")
+                return None
+            
+            content_len = len(getattr(response, 'output_content', '') or '')
+            logger.info(f"Progress update: content_length={content_len}, last_tracked={self._last_content_length}")
+        except Exception as e:
+            logger.error(f"Error in progress update setup: {e}")
+            return None
+            
+        try:
 
-                current_tool_call_state = None
-                if hasattr(response, 'tool_call_started') and hasattr(response, 'tool_call_completed'):
-                    if response.tool_call_started and not response.tool_call_completed:
-                        current_tool_call_state = "started"
-                    elif response.tool_call_completed:
-                        current_tool_call_state = "completed"
+            current_tool_call_state = None
+            if hasattr(response, 'tool_call_started') and hasattr(response, 'tool_call_completed'):
+                if response.tool_call_started and not response.tool_call_completed:
+                    current_tool_call_state = "started"
+                elif response.tool_call_completed:
+                    current_tool_call_state = "completed"
 
-                if current_tool_call_state != self._last_tool_call_state:
-                    logger.info(f"Tool call state changed: {self._last_tool_call_state} -> {current_tool_call_state}")
+            if current_tool_call_state != self._last_tool_call_state:
+                logger.info(f"Tool call state changed: {self._last_tool_call_state} -> {current_tool_call_state}")
 
-                if hasattr(response, 'current_tool_status') and hasattr(response, 'current_tool_name'):
-                    tool_status = getattr(response, 'current_tool_status', None)
-                    tool_name = getattr(response, 'current_tool_name', None)
+            if hasattr(response, 'current_tool_status') and hasattr(response, 'current_tool_name'):
+                tool_status = getattr(response, 'current_tool_status', None)
+                tool_name = getattr(response, 'current_tool_name', None)
 
-                    if tool_status == "started" and tool_name:
+                if tool_status == "started" and tool_name:
 
-                        call_id = getattr(response, 'current_tool_call_id',
-                                          f"call_{len(self._conversation_tracking['tool_calls'])}")
+                    call_id = getattr(response, 'current_tool_call_id',
+                                      f"call_{len(self._conversation_tracking['tool_calls'])}")
 
-                        logger.info(
-                            f"Tool start: call_id='{call_id}', already_created={call_id in self._tool_start_blocks_created}, created_set={self._tool_start_blocks_created}")
+                    logger.info(
+                        f"Tool start: call_id='{call_id}', already_created={call_id in self._tool_start_blocks_created}, created_set={self._tool_start_blocks_created}")
 
-                        tool_call_data = {
-                            'call_id': call_id,
-                            'function': {
-                                'name': tool_name,
-                                'arguments': getattr(response, 'current_tool_arguments', '{}')
-                            },
-                            'status': 'started'
-                        }
-                        self._track_tool_call(tool_call_data)
+                    tool_call_data = {
+                        'call_id': call_id,
+                        'function': {
+                            'name': tool_name,
+                            'arguments': getattr(response, 'current_tool_arguments', '{}')
+                        },
+                        'status': 'started'
+                    }
+                    self._track_tool_call(tool_call_data)
 
-                        if call_id not in self._tool_start_blocks_created:
+                    if call_id not in self._tool_start_blocks_created:
 
-                            status_block = self._get_tool_status_block(tool_name, "started")
+                        status_block = self._get_tool_status_block(tool_name, "started")
 
-                            if status_block:
+                        if status_block:
+                            status_component = self.factory.add_markdown_message_to_scrollview(
+                                self.components, status_block, is_ai_response=True
+                            )
+                            self._current_ai_component = status_component
+
+                            self._active_tool_components[call_id] = status_component
+
+                            self._tool_start_blocks_created.add(call_id)
+                            logger.info(f"Created tool start component for {call_id}: '{status_block}'")
+
+                elif tool_status == "completed" and tool_name:
+
+                    success = getattr(response, 'current_tool_success', False)
+                    call_id = getattr(response, 'current_tool_call_id',
+                                      f"call_{len(self._conversation_tracking['tool_responses'])}")
+
+                    tool_response_data = {
+                        'call_id': call_id,
+                        'content': getattr(response, 'current_tool_result', '{}'),
+                        'success': success
+                    }
+                    self._track_tool_response(tool_response_data)
+
+                    completion_block = self._get_tool_status_block(tool_name, "completed", success)
+                    if completion_block:
+
+                        if self._update_tool_component(call_id, completion_block):
+                            logger.info(f"Smooth transition for {call_id}: '{completion_block}'")
+
+                            self._cleanup_completed_tool_component(call_id)
+
+                            self._tool_completion_blocks_created.add(call_id)
+
+                            self._content_after_tool_call = True
+                        else:
+
+                            if call_id not in self._tool_completion_blocks_created:
                                 status_component = self.factory.add_markdown_message_to_scrollview(
-                                    self.components, status_block, is_ai_response=True
+                                    self.components, completion_block, is_ai_response=True
                                 )
                                 self._current_ai_component = status_component
-
-                                self._active_tool_components[call_id] = status_component
-
-                                self._tool_start_blocks_created.add(call_id)
-                                logger.info(f"Created tool start component for {call_id}: '{status_block}'")
-
-                    elif tool_status == "completed" and tool_name:
-
-                        success = getattr(response, 'current_tool_success', False)
-                        call_id = getattr(response, 'current_tool_call_id',
-                                          f"call_{len(self._conversation_tracking['tool_responses'])}")
-
-                        tool_response_data = {
-                            'call_id': call_id,
-                            'content': getattr(response, 'current_tool_result', '{}'),
-                            'success': success
-                        }
-                        self._track_tool_response(tool_response_data)
-
-                        completion_block = self._get_tool_status_block(tool_name, "completed", success)
-                        if completion_block:
-
-                            if self._update_tool_component(call_id, completion_block):
-                                logger.info(f"Smooth transition for {call_id}: '{completion_block}'")
-
-                                self._cleanup_completed_tool_component(call_id)
+                                logger.info(f"Created fallback tool completed status block: {completion_block}")
 
                                 self._tool_completion_blocks_created.add(call_id)
+                                logger.info(
+                                    f"Marked call_id '{call_id}' as having completion block. Set now: {self._tool_completion_blocks_created}")
 
                                 self._content_after_tool_call = True
-                            else:
 
-                                if call_id not in self._tool_completion_blocks_created:
-                                    status_component = self.factory.add_markdown_message_to_scrollview(
-                                        self.components, completion_block, is_ai_response=True
-                                    )
-                                    self._current_ai_component = status_component
-                                    logger.info(f"Created fallback tool completed status block: {completion_block}")
+            if hasattr(response, 'current_search_status') and hasattr(response, 'current_search_query'):
+                search_status = getattr(response, 'current_search_status', None)
+                search_query = getattr(response, 'current_search_query', None)
 
-                                    self._tool_completion_blocks_created.add(call_id)
-                                    logger.info(
-                                        f"Marked call_id '{call_id}' as having completion block. Set now: {self._tool_completion_blocks_created}")
+                if search_status == "started" and search_query:
 
-                                    self._content_after_tool_call = True
+                    search_call_id = f"websearch_{hashlib.md5(search_query.encode()).hexdigest()[:8]}"
 
-                if hasattr(response, 'current_search_status') and hasattr(response, 'current_search_query'):
-                    search_status = getattr(response, 'current_search_status', None)
-                    search_query = getattr(response, 'current_search_query', None)
+                    web_search_tool_call = {
+                        'call_id': search_call_id,
+                        'function': {
+                            'name': 'web_search',
+                            'arguments': f'{{"query": "{search_query}"}}'
+                        },
+                        'status': 'started'
+                    }
+                    self._track_tool_call(web_search_tool_call)
 
-                    if search_status == "started" and search_query:
+                    status_block = f"[Searching web: {search_query}]"
+                    status_component = self.factory.add_markdown_message_to_scrollview(
+                        self.components, status_block, is_ai_response=True
+                    )
+                    self._current_ai_component = status_component
 
-                        search_call_id = f"websearch_{hashlib.md5(search_query.encode()).hexdigest()[:8]}"
+                elif search_status == "completed" and search_query:
+                    success = getattr(response, 'current_search_success', False)
+                    result_count = getattr(response, 'current_search_result_count', 0)
 
-                        web_search_tool_call = {
-                            'call_id': search_call_id,
-                            'function': {
-                                'name': 'web_search',
-                                'arguments': f'{{"query": "{search_query}"}}'
-                            },
-                            'status': 'started'
-                        }
-                        self._track_tool_call(web_search_tool_call)
+                    if success and result_count > 0:
+                        status_block = f"[Found {result_count} results for: {search_query}]"
 
-                        status_block = f"[Searching web: {search_query}]"
-                        status_component = self.factory.add_markdown_message_to_scrollview(
-                            self.components, status_block, is_ai_response=True
-                        )
-                        self._current_ai_component = status_component
+                        ui_message = f"Found {result_count} results"
+                    elif success:
+                        status_block = f"[Web search completed: {search_query}]"
+                        ui_message = "Web search completed"
+                    else:
+                        status_block = f"[Web search failed: {search_query}]"
+                        ui_message = "Web search failed"
 
-                    elif search_status == "completed" and search_query:
-                        success = getattr(response, 'current_search_success', False)
-                        result_count = getattr(response, 'current_search_result_count', 0)
+                    status_component = self.factory.add_markdown_message_to_scrollview(
+                        self.components, status_block, is_ai_response=True
+                    )
+                    self._current_ai_component = status_component
+                    logger.info(f"Added web search completed status block: {status_block}")
 
-                        if success and result_count > 0:
-                            status_block = f"[Found {result_count} results for: {search_query}]"
+                    search_call_id = f"websearch_{hashlib.md5(search_query.encode()).hexdigest()[:8]}"
 
-                            ui_message = f"Found {result_count} results"
-                        elif success:
-                            status_block = f"[Web search completed: {search_query}]"
-                            ui_message = "Web search completed"
-                        else:
-                            status_block = f"[Web search failed: {search_query}]"
-                            ui_message = "Web search failed"
+                    web_search_response_data = {
+                        'call_id': search_call_id,
+                        'content': f'{{"status": "success", "result": "{ui_message}", "query": "{search_query}", "result_count": {result_count}}}',
+                        'success': success,
+                        'ui_message': ui_message,
+                        'tool_name': 'web_search'
+                    }
 
-                        status_component = self.factory.add_markdown_message_to_scrollview(
-                            self.components, status_block, is_ai_response=True
-                        )
-                        self._current_ai_component = status_component
-                        logger.info(f"Added web search completed status block: {status_block}")
+                    self._track_tool_response(web_search_response_data)
 
-                        search_call_id = f"websearch_{hashlib.md5(search_query.encode()).hexdigest()[:8]}"
+            has_content_attr = hasattr(response, 'output_content')
+            content_value = getattr(response, 'output_content', None)
+            content_preview = content_value[:100] if content_value else "None"
+            logger.info(f"Checking content: has_attr={has_content_attr}, content_truthy={bool(content_value)}, preview='{content_preview}'")
+            
+            # Check for thinking content (for models like Claude that support extended thinking)
+            thinking_content = getattr(response, 'thinking_content', None)
+            if thinking_content and not hasattr(self, '_thinking_content_shown'):
+                # Display thinking content in a collapsed/dimmed format
+                thinking_display = f"💭 **Thinking**: {thinking_content[:200]}..." if len(thinking_content) > 200 else f"💭 **Thinking**: {thinking_content}"
+                thinking_component = self.factory.add_markdown_message_to_scrollview(
+                    self.components, thinking_display, is_ai_response=True
+                )
+                self._thinking_content_shown = True
+                logger.debug(f"Displayed thinking content: {thinking_display[:50]}...")
+            
+            if has_content_attr and content_value:
+                full_content = content_value
+                content_len = len(full_content)
 
-                        web_search_response_data = {
-                            'call_id': search_call_id,
-                            'content': f'{{"status": "success", "result": "{ui_message}", "query": "{search_query}", "result_count": {result_count}}}',
-                            'success': success,
-                            'ui_message': ui_message,
-                            'tool_name': 'web_search'
-                        }
+                if hasattr(response, 'message_id'):
+                    self._track_assistant_message(response.message_id, full_content)
 
-                        self._track_tool_response(web_search_response_data)
+                logger.info(
+                    f"Content update: len={content_len}, last={self._last_content_length}, "
+                    f"start_idx={self._current_component_start_index}, has_component={self._current_ai_component is not None}")
 
-                if hasattr(response, 'response_events') and response.response_events:
-                    for event in response.response_events:
-                        if event.get('type') == 'response_in_progress':
-                            logger.debug("Response in progress event received")
-
-                if hasattr(response, 'content_events') and response.content_events:
-                    for event in response.content_events:
-                        event_type = event.get('type')
-                        if event_type == 'content_part_added':
-                            content_index = event.get('content_index', 0)
-                            logger.debug(f"Content part added at index {content_index}")
-                        elif event_type == 'content_part_done':
-                            content_index = event.get('content_index', 0)
-                            logger.debug(f"Content part done at index {content_index}")
-
-                if hasattr(response, 'output_events') and response.output_events:
-                    for event in response.output_events:
-                        event_type = event.get('type')
-                        if event_type == 'output_text_done':
-                            item_id = event.get('item_id', '')
-                            logger.debug(f"Output text done for item: {item_id}")
-                        elif event_type == 'output_item_done':
-                            item_type = event.get('item_type', '')
-                            logger.debug(f"Output item done: {item_type}")
-
-                if hasattr(response, 'output_content') and response.output_content:
-                    content = response.output_content
-
-                    if hasattr(response, 'message_id'):
-                        self._track_assistant_message(response.message_id, content)
-
-                    logger.debug(
-                        f"Content length: {len(content)}, Last tracked: {self._last_content_length}, Content after tool call: {self._content_after_tool_call}")
-
-                    if self._content_after_tool_call and len(content) > self._last_content_length:
-
-                        new_content = content[self._last_content_length:].strip()
-                        if new_content:
-
-                            self._current_ai_component = self.factory.add_markdown_message_to_scrollview(
-                                self.components, new_content, is_ai_response=True
-                            )
-                            self._last_content_length = len(content)
-                            self._content_after_tool_call = False
-                            logger.info(f"Created new message for post-tool-call content: '{new_content[:50]}...'")
-                        else:
-
-                            logger.debug("No new content for post-tool-call, resetting flag")
-                            self._content_after_tool_call = False
-
-
-                    elif self._current_ai_component and len(content) > self._last_content_length:
-                        new_content = content[self._last_content_length:]
-
-                        logger.debug(
-                            f"Streaming update: full_content='{content[:50]}...', new_content='{new_content[:20]}...', last_length={self._last_content_length}")
-
-                        current_content = ""
-                        if hasattr(self._current_ai_component, 'get_message'):
-                            current_content = self._current_ai_component.get_message()
-                        elif hasattr(self._current_ai_component, 'markdown_text'):
-                            current_content = self._current_ai_component.markdown_text
-
-                        if current_content.strip() and not current_content.startswith('['):
-
-                            updated_content = current_content + new_content
-                            logger.debug(
-                                f"Appending to existing message: '{new_content[:30]}...' to '{current_content[:30]}...'")
-                        elif current_content.startswith('['):
-
-                            if current_content.endswith(']'):
-
-                                updated_content = current_content + new_content
-                                logger.debug(
-                                    f"Appending to completed status block: '{new_content[:30]}...' to '{current_content[:30]}...'")
-                            else:
-
-                                block_start = content.find('[')
-                                if block_start != -1:
-
-                                    block_portion = content[block_start:]
-                                    block_end = block_portion.find(']')
-                                    if block_end != -1:
-
-                                        complete_block = block_portion[:block_end + 1]
-                                        remaining_content = block_portion[block_end + 1:]
-                                        updated_content = complete_block + remaining_content
-                                    else:
-
-                                        updated_content = block_portion
-                                    logger.debug(f"Building status block: '{updated_content[:30]}...'")
-                                else:
-
-                                    updated_content = current_content + new_content
-                                    logger.debug(
-                                        f"Fallback append: '{new_content[:30]}...' to '{current_content[:30]}...'")
-                        else:
-
-                            updated_content = content.strip()
-                            logger.debug(f"Setting content on empty component: '{content[:30]}...'")
-
-                        if hasattr(self._current_ai_component, 'set_markdown'):
-                            self._current_ai_component.set_markdown(updated_content)
-                        else:
-                            self._current_ai_component.set_message(updated_content)
-
-                        self._last_content_length = len(content)
-
-
-                    elif not self._current_ai_component and content.strip():
+                if self._content_after_tool_call and content_len > self._last_content_length:
+                    self._current_component_start_index = self._last_content_length
+                    component_content = full_content[self._current_component_start_index:].lstrip()
+                    
+                    if component_content:
                         self._current_ai_component = self.factory.add_markdown_message_to_scrollview(
-                            self.components, content.strip(), is_ai_response=True
+                            self.components, component_content, is_ai_response=True
                         )
-                        self._last_content_length = len(content)
-                        logger.info(f"Created initial AI message component: '{content[:50]}...'")
+                        self._last_content_length = len(full_content)
+                        self._content_after_tool_call = False
+                        logger.info(f"Created new message for post-tool-call content: '{component_content[:50]}...'")
+                    else:
+                        logger.debug("No new content for post-tool-call, resetting flag")
+                        self._content_after_tool_call = False
 
-                    if self._current_ai_component and hasattr(self._current_ai_component, 'auto_resize_to_content'):
-                        view = self.factory.views.get(self.factory.current_view)
-                        if view and hasattr(view, 'get_message_scrollview'):
-                            message_scrollview = view.get_message_scrollview()
-                            if message_scrollview:
+                elif self._current_ai_component and content_len > self._last_content_length:
+                    component_content = full_content[self._current_component_start_index:]
+                    
+                    if self._current_component_start_index > 0:
+                        component_content = component_content.lstrip()
 
-                                scaled_padding = CoordinateSystem.scale_int(40)
-                                max_width = message_scrollview.bounds.width - scaled_padding
-                                if message_scrollview.show_scrollbars:
-                                    max_width -= message_scrollview.scrollbar_width
+                    logger.info(
+                        f"Updating component: '{component_content[:80]}...' (len={len(component_content)})")
 
-                                old_height = self._current_ai_component.bounds.height
-                                self._current_ai_component.auto_resize_to_content(max_width)
-                                new_height = self._current_ai_component.bounds.height
+                    if hasattr(self._current_ai_component, 'set_markdown'):
+                        self._current_ai_component.set_markdown(component_content)
+                        logger.info("set_markdown called successfully")
+                    else:
+                        self._current_ai_component.set_message(component_content)
+                        logger.info("set_message called successfully")
 
-                                if new_height != old_height:
-                                    height_diff = new_height - old_height
-                                    for child in message_scrollview.children:
-                                        if child != self._current_ai_component:
-                                            child.bounds.y += height_diff
+                    self._last_content_length = content_len
+                    logger.info(f"Updated _last_content_length to {content_len}")
 
-                                message_scrollview._update_content_bounds()
+                elif not self._current_ai_component and full_content.strip():
+                    self._current_component_start_index = 0
+                    self._current_ai_component = self.factory.add_markdown_message_to_scrollview(
+                        self.components, full_content.strip(), is_ai_response=True
+                    )
+                    self._last_content_length = content_len
+                    logger.info(f"Created initial AI message component: '{full_content[:50]}...' (len={content_len})")
+                else:
+                    logger.info(f"No update: has_component={self._current_ai_component is not None}, len={content_len}, last={self._last_content_length}")
 
-                    if self.state.target_area:
-                        self.state.target_area.tag_redraw()
+                if self._current_ai_component and hasattr(self._current_ai_component, 'auto_resize_to_content'):
+                    view = self.factory.views.get(self.factory.current_view)
+                    if view and hasattr(view, 'get_message_scrollview'):
+                        message_scrollview = view.get_message_scrollview()
+                        if message_scrollview:
 
-                logger.debug(f"API progress update: {getattr(response, 'progress', 0)}%")
+                            scaled_padding = CoordinateSystem.scale_int(40)
+                            max_width = message_scrollview.bounds.width - scaled_padding
+                            if message_scrollview.show_scrollbars:
+                                max_width -= message_scrollview.scrollbar_width
 
-                self._last_tool_call_state = current_tool_call_state
+                            old_height = self._current_ai_component.bounds.height
+                            self._current_ai_component.auto_resize_to_content(max_width)
+                            new_height = self._current_ai_component.bounds.height
+                            
+                            logger.info(f"Component resized: {old_height} -> {new_height}")
 
-            except Exception as e:
-                logger.error(f"Error in API progress update: {e}")
+                            self._adjust_layout_for_height_change(
+                                message_scrollview, self._current_ai_component, 
+                                old_height, new_height
+                            )
+                            
+                            message_scrollview._update_content_bounds()
+                            if hasattr(message_scrollview, 'invalidate'):
+                                message_scrollview.invalidate()
 
-            return None
+                if self.state.target_area:
+                    self.state.target_area.tag_redraw()
+                    logger.debug("Triggered area redraw")
+                else:
+                    logger.warning("No target_area for redraw!")
+            else:
+                logger.warning(f"No content to process: has_attr={has_content_attr}, content_truthy={bool(content_value)}")
 
-        bpy.app.timers.register(update_ui, first_interval=0.0)
+            logger.info(f"Progress update complete")
+
+            self._last_tool_call_state = current_tool_call_state
+
+        except Exception as e:
+            logger.error(f"Error in API progress update: {e}")
+            import traceback
+            logger.error(traceback.format_exc())
+
+        logger.debug("_do_api_progress_update completed, timer pending reset to False")
+        return None
 
     def _handle_api_complete(self, response):
         """Handle API completion."""
+        logger.info(f"API complete called. Content length: {len(getattr(response, 'output_content', '') or '')}")
 
         def complete_generation():
             try:
@@ -773,19 +839,23 @@ class UIManager:
                     return None
 
                 response._completion_processed = True
+                logger.info("Processing completion...")
 
                 self._is_generating = False
                 self.factory._set_send_button_mode(True)
 
                 if hasattr(response, 'output_content') and response.output_content:
-                    final_content = response.output_content
+                    final_full_content = response.output_content
 
                     self._track_assistant_message(
                         getattr(response, 'message_id', None) or f"msg_{int(time.time() * 1000)}",
-                        final_content
+                        final_full_content
                     )
 
                     if self._current_ai_component:
+                        component_final_content = final_full_content[self._current_component_start_index:]
+                        if self._current_component_start_index > 0:
+                            component_final_content = component_final_content.lstrip()
 
                         current_content = ""
                         if hasattr(self._current_ai_component, 'get_message'):
@@ -793,13 +863,13 @@ class UIManager:
                         elif hasattr(self._current_ai_component, 'markdown_text'):
                             current_content = self._current_ai_component.markdown_text
 
-                        if current_content != final_content:
+                        if current_content != component_final_content:
                             logger.info(
-                                f"Finalizing existing AI component with complete content: '{final_content[:50]}...'")
+                                f"Finalizing existing AI component with complete content: '{component_final_content[:50]}...'")
                             if hasattr(self._current_ai_component, 'set_markdown'):
-                                self._current_ai_component.set_markdown(final_content)
+                                self._current_ai_component.set_markdown(component_final_content)
                             else:
-                                self._current_ai_component.set_message(final_content)
+                                self._current_ai_component.set_message(component_final_content)
                         else:
                             logger.info("Existing AI component already has complete content, no update needed")
 
@@ -818,17 +888,14 @@ class UIManager:
                                     self._current_ai_component.auto_resize_to_content(max_width)
                                     new_height = self._current_ai_component.bounds.height
 
-                                    if new_height != old_height:
-                                        height_diff = new_height - old_height
-                                        for child in message_scrollview.children:
-                                            if child != self._current_ai_component:
-                                                child.bounds.y += height_diff
-
-                                    message_scrollview._update_content_bounds()
+                                    self._adjust_layout_for_height_change(
+                                        message_scrollview, self._current_ai_component,
+                                        old_height, new_height
+                                    )
 
 
-                    elif not self._current_ai_component and len(final_content) > self._last_content_length:
-                        new_content = final_content[self._last_content_length:].strip()
+                    elif not self._current_ai_component and len(final_full_content) > self._last_content_length:
+                        new_content = final_full_content[self._last_content_length:].strip()
                         if new_content:
                             logger.info(
                                 f"No existing AI component, creating new message for final content: '{new_content[:50]}...'")
@@ -850,8 +917,13 @@ class UIManager:
                                             if message_scrollview.show_scrollbars:
                                                 max_width -= message_scrollview.scrollbar_width
 
+                                            old_height = final_component.bounds.height
                                             final_component.auto_resize_to_content(max_width)
-                                            message_scrollview._update_content_bounds()
+                                            new_height = final_component.bounds.height
+                                            self._adjust_layout_for_height_change(
+                                                message_scrollview, final_component,
+                                                old_height, new_height
+                                            )
 
                                 logger.info("Added final message component")
                             else:
@@ -947,6 +1019,63 @@ class UIManager:
             return None
 
         bpy.app.timers.register(complete_generation, first_interval=0.0)
+
+    def _handle_user_scroll(self, is_at_bottom: bool):
+        """Handle user scroll events during streaming.
+        
+        Called when user manually scrolls the message scrollview.
+        If user scrolls away from bottom during generation, unlock auto-scroll.
+        If user scrolls back to bottom, re-lock auto-scroll.
+        """
+        if self._is_generating:
+            if is_at_bottom:
+                self._is_scroll_locked_to_bottom = True
+                logger.debug("User scrolled to bottom during generation - re-locking auto-scroll")
+            else:
+                self._is_scroll_locked_to_bottom = False
+                logger.debug("User scrolled away from bottom during generation - unlocking auto-scroll")
+
+    def _ensure_scroll_callback_setup(self, message_scrollview):
+        """Ensure the user scroll callback is set up on the scrollview.
+        
+        Args:
+            message_scrollview: The ScrollView component to set up
+        """
+        if message_scrollview and not message_scrollview.on_user_scroll:
+            message_scrollview.on_user_scroll = self._handle_user_scroll
+            logger.debug("Set up user scroll callback on message scrollview")
+
+    def _scroll_to_bottom_if_locked(self, message_scrollview):
+        """Scroll to bottom of content if scroll lock is active.
+        
+        Args:
+            message_scrollview: The ScrollView component to scroll
+        """
+        if self._is_scroll_locked_to_bottom and message_scrollview:
+            message_scrollview.scroll_to(y=0)
+
+    def _adjust_layout_for_height_change(self, message_scrollview, component, old_height: int, new_height: int):
+        """Adjust scrollview layout when a component's height changes.
+        
+        This consolidates the height adjustment logic used during streaming updates.
+        Shifts other children to accommodate height changes and updates bounds.
+        
+        Args:
+            message_scrollview: The ScrollView containing the component
+            component: The component that changed height
+            old_height: Previous height of the component
+            new_height: New height of the component
+        """
+        if not message_scrollview or old_height == new_height:
+            return
+        
+        height_diff = new_height - old_height
+        for child in message_scrollview.children:
+            if child != component:
+                child.bounds.y += height_diff
+        
+        message_scrollview._update_content_bounds()
+        self._scroll_to_bottom_if_locked(message_scrollview)
 
     def _handle_api_error(self, error):
         """Handle API errors with improved error display and suggestions."""
@@ -1103,6 +1232,11 @@ class UIManager:
         self._content_after_tool_call = False
         self._current_ai_component = None
         self._openrouter_client = None
+        
+        self._api_throttle_last_update = 0.0
+        self._api_throttle_timer_pending = False
+        self._current_component_start_index = 0
+        self._pending_response = None
 
         self._cleanup_openrouter_connection()
 
@@ -1116,11 +1250,11 @@ class UIManager:
     def _cleanup_openrouter_connection(self):
         """Clean up any active OpenRouter connections."""
         try:
-            from ...api.openrouter_client import openrouter_client
+            from ...api.enhanced_openrouter_client import enhanced_openrouter_client
 
-            if not openrouter_client.is_ready_for_new_request():
+            if not enhanced_openrouter_client.is_ready_for_new_request():
                 logger.info("Cleaning up active OpenRouter connection")
-                openrouter_client.close()
+                enhanced_openrouter_client.close()
 
         except Exception as e:
             logger.debug(f"Error during OpenRouter cleanup: {e}")
@@ -1344,10 +1478,16 @@ class UIManager:
             self.factory.add_message_to_scrollview(self.components, text, is_ai_response=False)
 
             self._is_generating = True
+            self._is_scroll_locked_to_bottom = True
             self._last_content_length = 0
             self._last_tool_call_state = None
             self._content_after_tool_call = False
             self.factory._set_send_button_mode(False)
+
+            view = self.factory.views.get(self.factory.current_view)
+            if view and hasattr(view, 'get_message_scrollview'):
+                message_scrollview = view.get_message_scrollview()
+                self._ensure_scroll_callback_setup(message_scrollview)
 
             self._current_ai_component = self.factory.add_markdown_message_to_scrollview(self.components, "",
                                                                                          is_ai_response=True)
@@ -2639,6 +2779,13 @@ class UIManager:
                     component.set_markdown(new_content)
 
                     self._stop_animations_for_completed_tool(component, new_content)
+
+                    view = self.factory.views.get(self.factory.current_view)
+                    if view and hasattr(view, 'get_message_scrollview'):
+                        message_scrollview = view.get_message_scrollview()
+                        if message_scrollview:
+                            message_scrollview._update_content_bounds()
+                            self._scroll_to_bottom_if_locked(message_scrollview)
 
                     logger.info(f"Updated tool component for {call_id}: '{new_content}'")
                     return True

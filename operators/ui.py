@@ -121,10 +121,153 @@ class VIBE4D_OT_ui_modal_handler(Operator):
         return {'RUNNING_MODAL'}
 
 
+def _close_ui_area(context, target_area):
+    if not target_area:
+        logger.warning("No target area to close")
+        return
+
+    area_exists = False
+    for area in context.screen.areas:
+        if area == target_area:
+            area_exists = True
+            break
+
+    if not area_exists:
+        logger.warning("Target area no longer exists in screen")
+        return
+
+    other_view3d_areas = [area for area in context.screen.areas
+                          if area.type == 'VIEW_3D' and area != target_area]
+
+    if not other_view3d_areas:
+        return
+
+    best_area = None
+    best_score = -1
+
+    for area in other_view3d_areas:
+        score = 0
+
+        if abs(area.x - (target_area.x + target_area.width)) < 5:
+            score += 100
+            overlap = min(area.y + area.height, target_area.y + target_area.height) - max(area.y, target_area.y)
+            if overlap > 0:
+                score += overlap
+
+        elif abs((area.x + area.width) - target_area.x) < 5:
+            score += 100
+            overlap = min(area.y + area.height, target_area.y + target_area.height) - max(area.y, target_area.y)
+            if overlap > 0:
+                score += overlap
+
+        elif abs(area.y - (target_area.y + target_area.height)) < 5:
+            score += 100
+            overlap = min(area.x + area.width, target_area.x + target_area.width) - max(area.x, target_area.x)
+            if overlap > 0:
+                score += overlap
+
+        elif abs((area.y + area.height) - target_area.y) < 5:
+            score += 100
+            overlap = min(area.x + area.width, target_area.x + target_area.width) - max(area.x, target_area.x)
+            if overlap > 0:
+                score += overlap
+
+        else:
+            score = area.width * area.height
+
+        if score > best_score:
+            best_score = score
+            best_area = area
+
+    if not best_area:
+        logger.error("No suitable area found to expand into target area")
+        return
+
+    success = False
+
+    try:
+
+        cursor_x = None
+        cursor_y = None
+
+        if abs(best_area.x - (target_area.x + target_area.width)) < 5:
+            cursor_x = target_area.x + target_area.width
+            cursor_y = max(best_area.y, target_area.y) + min(best_area.height, target_area.height) // 2
+
+
+        elif abs((best_area.x + best_area.width) - target_area.x) < 5:
+            cursor_x = target_area.x
+            cursor_y = max(best_area.y, target_area.y) + min(best_area.height, target_area.height) // 2
+
+
+        elif abs(best_area.y - (target_area.y + target_area.height)) < 5:
+            cursor_y = target_area.y + target_area.height
+            cursor_x = max(best_area.x, target_area.x) + min(best_area.width, target_area.width) // 2
+
+
+        elif abs((best_area.y + best_area.height) - target_area.y) < 5:
+            cursor_y = target_area.y
+            cursor_x = max(best_area.x, target_area.x) + min(best_area.width, target_area.width) // 2
+
+        if cursor_x is not None and cursor_y is not None:
+
+            with context.temp_override(area=best_area):
+                bpy.ops.screen.area_join(cursor=(cursor_x, cursor_y))
+
+            success = True
+        else:
+            pass
+
+    except Exception as e:
+        logger.warning(f"area_join failed: {e}")
+
+    if not success:
+        try:
+            with context.temp_override(area=target_area):
+                bpy.ops.screen.area_close()
+
+            success = True
+
+        except Exception as e:
+            logger.warning(f"area_close failed: {e}")
+
+    if not success:
+        try:
+
+            with context.temp_override(area=best_area):
+                bpy.ops.screen.area_split(direction='VERTICAL', factor=0.99)
+
+            tiny_area = None
+            for area in context.screen.areas:
+                if area != best_area and area != target_area and area.type == 'VIEW_3D':
+                    if area.width < 100:
+                        tiny_area = area
+                        break
+
+            if tiny_area:
+
+                with context.temp_override(area=tiny_area):
+                    cursor_x = target_area.x + target_area.width // 2
+                    cursor_y = target_area.y + target_area.height // 2
+                    bpy.ops.screen.area_join(cursor=(cursor_x, cursor_y))
+
+                success = True
+            else:
+                logger.error("Could not create tiny area for force close")
+
+        except Exception as e:
+            logger.error(f"Force close method failed: {e}")
+
+    if success:
+        pass
+    else:
+        logger.error("All methods to close UI area failed")
+
+
 class VIBE4D_OT_show_advanced_ui(Operator):
     bl_idname = "vibe4d.show_advanced_ui"
     bl_label = "Show Advanced UI"
-    bl_description = "Toggle the advanced UI overlay"
+    bl_description = "Open the advanced UI overlay"
     bl_options = {'REGISTER'}
 
     def execute(self, context):
@@ -135,30 +278,26 @@ class VIBE4D_OT_show_advanced_ui(Operator):
             print("[VIBE4D] ui_manager imported successfully")
 
             if ui_manager.is_ui_active():
-                print("[VIBE4D] UI is active, disabling...")
-                target_area = ui_manager.state.target_area
-                ui_manager.disable_overlay()
-                self._close_ui(context, ui_manager, target_area)
-                self.report({'INFO'}, "Vibe4D panel closed")
-                logger.info("UI closed")
-                print("[VIBE4D] UI closed")
+                self.report({'INFO'}, "Vibe4D panel already open")
+                logger.info("UI already active, skipping open")
+                return {'FINISHED'}
+
+            print("[VIBE4D] UI is not active, opening...")
+            logger.info("Opening UI...")
+            target_area = self._open_ui(context)
+            print(f"[VIBE4D] _open_ui returned: {target_area}")
+            if target_area:
+                print("[VIBE4D] Target area found, enabling overlay")
+                logger.info("Target area found, enabling overlay")
+                ui_manager.enable_overlay(target_area)
+                self.report({'INFO'}, "Vibe4D panel opened")
+                logger.info("UI opened successfully")
+                print("[VIBE4D] UI enabled successfully")
             else:
-                print("[VIBE4D] UI is not active, opening...")
-                logger.info("Opening UI...")
-                target_area = self._open_ui(context)
-                print(f"[VIBE4D] _open_ui returned: {target_area}")
-                if target_area:
-                    print("[VIBE4D] Target area found, enabling overlay")
-                    logger.info(f"Target area found, enabling overlay")
-                    ui_manager.enable_overlay(target_area)
-                    self.report({'INFO'}, "Vibe4D panel opened")
-                    logger.info("UI opened successfully")
-                    print("[VIBE4D] UI enabled successfully")
-                else:
-                    print("[VIBE4D] ERROR: _open_ui returned None")
-                    logger.error("Failed to create UI viewport - no target area")
-                    self.report({'ERROR'}, "Failed to create UI viewport")
-                    return {'CANCELLED'}
+                print("[VIBE4D] ERROR: _open_ui returned None")
+                logger.error("Failed to create UI viewport - no target area")
+                self.report({'ERROR'}, "Failed to create UI viewport")
+                return {'CANCELLED'}
 
             return {'FINISHED'}
         except Exception as e:
@@ -214,147 +353,31 @@ class VIBE4D_OT_show_advanced_ui(Operator):
 
         return None
 
-    def _close_ui(self, context, ui_manager, target_area):
-        if not target_area:
-            logger.warning("No target area to close")
-            return
 
-        area_exists = False
-        for area in context.screen.areas:
-            if area == target_area:
-                area_exists = True
-                break
+class VIBE4D_OT_close_advanced_ui(Operator):
+    bl_idname = "vibe4d.close_advanced_ui"
+    bl_label = "Close Advanced UI"
+    bl_description = "Close the advanced UI overlay"
+    bl_options = {'REGISTER'}
 
-        if not area_exists:
-            logger.warning("Target area no longer exists in screen")
-            return
-
-        other_view3d_areas = [area for area in context.screen.areas
-                              if area.type == 'VIEW_3D' and area != target_area]
-
-        if not other_view3d_areas:
-            return
-
-        best_area = None
-        best_score = -1
-
-        for area in other_view3d_areas:
-            score = 0
-
-            if abs(area.x - (target_area.x + target_area.width)) < 5:
-                score += 100
-                overlap = min(area.y + area.height, target_area.y + target_area.height) - max(area.y, target_area.y)
-                if overlap > 0:
-                    score += overlap
-
-            elif abs((area.x + area.width) - target_area.x) < 5:
-                score += 100
-                overlap = min(area.y + area.height, target_area.y + target_area.height) - max(area.y, target_area.y)
-                if overlap > 0:
-                    score += overlap
-
-            elif abs(area.y - (target_area.y + target_area.height)) < 5:
-                score += 100
-                overlap = min(area.x + area.width, target_area.x + target_area.width) - max(area.x, target_area.x)
-                if overlap > 0:
-                    score += overlap
-
-            elif abs((area.y + area.height) - target_area.y) < 5:
-                score += 100
-                overlap = min(area.x + area.width, target_area.x + target_area.width) - max(area.x, target_area.x)
-                if overlap > 0:
-                    score += overlap
-
-            else:
-                score = area.width * area.height
-
-            if score > best_score:
-                best_score = score
-                best_area = area
-
-        if not best_area:
-            logger.error("No suitable area found to expand into target area")
-            return
-
-        success = False
-
+    def execute(self, context):
         try:
+            from ..ui.advanced.manager import ui_manager
 
-            cursor_x = None
-            cursor_y = None
+            if not ui_manager.is_ui_active():
+                self.report({'INFO'}, "Vibe4D panel already closed")
+                return {'CANCELLED'}
 
-            if abs(best_area.x - (target_area.x + target_area.width)) < 5:
-                cursor_x = target_area.x + target_area.width
-                cursor_y = max(best_area.y, target_area.y) + min(best_area.height, target_area.height) // 2
-
-
-            elif abs((best_area.x + best_area.width) - target_area.x) < 5:
-                cursor_x = target_area.x
-                cursor_y = max(best_area.y, target_area.y) + min(best_area.height, target_area.height) // 2
-
-
-            elif abs(best_area.y - (target_area.y + target_area.height)) < 5:
-                cursor_y = target_area.y + target_area.height
-                cursor_x = max(best_area.x, target_area.x) + min(best_area.width, target_area.width) // 2
-
-
-            elif abs((best_area.y + best_area.height) - target_area.y) < 5:
-                cursor_y = target_area.y
-                cursor_x = max(best_area.x, target_area.x) + min(best_area.width, target_area.width) // 2
-
-            if cursor_x is not None and cursor_y is not None:
-
-                with context.temp_override(area=best_area):
-                    bpy.ops.screen.area_join(cursor=(cursor_x, cursor_y))
-
-                success = True
-            else:
-                pass
-
+            target_area = ui_manager.state.target_area
+            ui_manager.disable_overlay()
+            _close_ui_area(context, target_area)
+            self.report({'INFO'}, "Vibe4D panel closed")
+            logger.info("UI closed via close operator")
+            return {'FINISHED'}
         except Exception as e:
-            logger.warning(f"area_join failed: {e}")
-
-        if not success:
-            try:
-                with context.temp_override(area=target_area):
-                    bpy.ops.screen.area_close()
-
-                success = True
-
-            except Exception as e:
-                logger.warning(f"area_close failed: {e}")
-
-        if not success:
-            try:
-
-                with context.temp_override(area=best_area):
-                    bpy.ops.screen.area_split(direction='VERTICAL', factor=0.99)
-
-                tiny_area = None
-                for area in context.screen.areas:
-                    if area != best_area and area != target_area and area.type == 'VIEW_3D':
-                        if area.width < 100:
-                            tiny_area = area
-                            break
-
-                if tiny_area:
-
-                    with context.temp_override(area=tiny_area):
-                        cursor_x = target_area.x + target_area.width // 2
-                        cursor_y = target_area.y + target_area.height // 2
-                        bpy.ops.screen.area_join(cursor=(cursor_x, cursor_y))
-
-                    success = True
-                else:
-                    logger.error("Could not create tiny area for force close")
-
-            except Exception as e:
-                logger.error(f"Force close method failed: {e}")
-
-        if success:
-            pass
-        else:
-            logger.error("All methods to close UI area failed")
+            logger.error(f"Error closing UI: {e}", exc_info=True)
+            self.report({'ERROR'}, f"Error closing UI: {str(e)}")
+            return {'CANCELLED'}
 
 
 class VIBE4D_OT_ui_settings_close(Operator):
@@ -492,6 +515,7 @@ class VIBE4D_OT_ui_login(Operator):
 classes = [
     VIBE4D_OT_ui_modal_handler,
     VIBE4D_OT_show_advanced_ui,
+    VIBE4D_OT_close_advanced_ui,
     VIBE4D_OT_ui_settings_close,
     VIBE4D_OT_test_no_connection_view,
     VIBE4D_OT_test_connectivity,

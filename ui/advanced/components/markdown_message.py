@@ -915,6 +915,7 @@ class MarkdownMessageComponent(UIComponent):
     def set_markdown(self, markdown_text: str):
         """Update the markdown text and reparse."""
         if self.markdown_text != markdown_text:
+            logger.info(f"set_markdown: updating from {len(self.markdown_text)} to {len(markdown_text)} chars")
 
             old_width = self.bounds.width
 
@@ -927,6 +928,8 @@ class MarkdownMessageComponent(UIComponent):
             required_width, _ = self.calculate_required_size(max_width)
             if required_width != old_width:
                 self.set_size(required_width, self.bounds.height)
+            
+            logger.info(f"set_markdown: parsed {len(self.elements)} elements")
 
     def _update_animation_states(self):
         """Update animation states for elements based on current content."""

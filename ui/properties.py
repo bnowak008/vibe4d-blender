@@ -70,7 +70,16 @@ class VIBE4D_ChatMessage(PropertyGroup):
 def register_properties():
     """Register all Vibe4D properties."""
 
-    bpy.utils.register_class(VIBE4D_ChatMessage)
+    try:
+        if hasattr(bpy.types, 'VIBE4D_ChatMessage'):
+            bpy.utils.unregister_class(VIBE4D_ChatMessage)
+    except (RuntimeError, ValueError):
+        pass
+    
+    try:
+        bpy.utils.register_class(VIBE4D_ChatMessage)
+    except ValueError:
+        pass
 
     Scene.vibe4d_model = StringProperty(
         name="Model",
@@ -344,6 +353,9 @@ def unregister_properties():
             delattr(WindowManager, prop_name)
 
     try:
-        bpy.utils.unregister_class(VIBE4D_ChatMessage)
-    except:
-        pass
+        if hasattr(bpy.types, 'VIBE4D_ChatMessage'):
+            bpy.utils.unregister_class(VIBE4D_ChatMessage)
+    except (RuntimeError, ValueError) as e:
+        import logging
+        logger = logging.getLogger(__name__)
+        logger.debug(f"VIBE4D_ChatMessage already unregistered or not registered: {e}")

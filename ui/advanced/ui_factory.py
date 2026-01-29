@@ -542,9 +542,9 @@ class ImprovedUIFactory:
                     except Exception as save_error:
                         logger.error(f"Failed to save conversation data before stop: {str(save_error)}")
 
-            from ...api.openrouter_client import openrouter_client
+            from ...api.enhanced_openrouter_client import enhanced_openrouter_client
 
-            openrouter_client.close()
+            enhanced_openrouter_client.close()
             logger.info("OpenRouter connection cancelled")
 
             if hasattr(ui_manager, '_reset_generation_state'):

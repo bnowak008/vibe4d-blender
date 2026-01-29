@@ -10,13 +10,80 @@ from typing import Dict ,Any ,Optional ,List
 
 from ..utils .logger import logger
 from ..utils .error_learning import error_learning 
+from .token_optimizer import (
+    system_message_generator, semantic_history_manager, tool_response_optimizer,
+    optimize_request_tokens, TokenUsageStats
+)
 
 
 class LLMRequestBuilder :
     """Builds LLM API requests in the required format."""
 
-    DEFAULT_MODEL ="gpt-4.1-mini"
+    DEFAULT_MODEL = "openai/gpt-4o-mini"
     SOFTWARE_NAME ="blender"
+
+    # Standard OpenAI message fields - any other fields will be stripped
+    ALLOWED_MESSAGE_FIELDS = {
+        'role', 'content', 'name', 'tool_calls', 'tool_call_id'
+    }
+    
+    @staticmethod
+    def _sanitize_message(message: Dict[str, Any]) -> Dict[str, Any]:
+        """Remove non-standard fields from a message to ensure OpenAI API compatibility."""
+        if not isinstance(message, dict):
+            return message
+        
+        sanitized = {}
+        for key, value in message.items():
+            if key in LLMRequestBuilder.ALLOWED_MESSAGE_FIELDS:
+                sanitized[key] = value
+        
+        return sanitized
+    
+    @staticmethod
+    def _sanitize_messages(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Sanitize a list of messages, removing non-standard fields and fixing ordering issues."""
+        sanitized = [LLMRequestBuilder._sanitize_message(msg) for msg in messages]
+        return LLMRequestBuilder._fix_message_ordering(sanitized)
+    
+    @staticmethod
+    def _fix_message_ordering(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Fix message ordering issues that would cause API errors.
+        
+        Rules:
+        - 'tool' messages must be preceded by an 'assistant' message with 'tool_calls'
+        - Remove orphaned tool messages that would cause "Unexpected role 'tool'" errors
+        """
+        if not messages:
+            return messages
+        
+        fixed = []
+        pending_tool_call_ids = set()
+        
+        for msg in messages:
+            role = msg.get('role')
+            
+            if role == 'assistant':
+                tool_calls = msg.get('tool_calls', [])
+                if tool_calls:
+                    for tc in tool_calls:
+                        tc_id = tc.get('id') if isinstance(tc, dict) else None
+                        if tc_id:
+                            pending_tool_call_ids.add(tc_id)
+                fixed.append(msg)
+                
+            elif role == 'tool':
+                tool_call_id = msg.get('tool_call_id')
+                if tool_call_id and tool_call_id in pending_tool_call_ids:
+                    fixed.append(msg)
+                    pending_tool_call_ids.discard(tool_call_id)
+                else:
+                    logger.debug(f"Removing orphaned tool message (no matching tool_call_id: {tool_call_id})")
+                    
+            else:
+                fixed.append(msg)
+        
+        return fixed
 
     @staticmethod 
     def _get_addon_info ()->Dict [str ,Any ]:
@@ -217,6 +284,97 @@ class LLMRequestBuilder :
         model =model ,
         include_history =True 
         )
+
+    @staticmethod
+    def _select_tools_for_prompt(prompt: str, all_tools: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Select relevant tools based on the user prompt to reduce token usage.
+        
+        Tool categories:
+        - execute: Always included (core functionality)
+        - scene_context: Include when user mentions scene/objects/materials/render
+        - scene_query: Include for queries about objects/materials/hierarchy
+        - render: Include when user mentions images/render/viewport
+        """
+        prompt_lower = prompt.lower()
+        selected_tools = []
+        
+        # Keywords for tool categories
+        scene_keywords = {'scene', 'object', 'material', 'collection', 'camera', 'render', 'mesh', 'modifier', 'texture', 'node', 'shader', 'world', 'light', 'count', 'info'}
+        render_keywords = {'image', 'render', 'viewport', 'view', 'screenshot', 'visualize', 'display', 'show'}
+        
+        prompt_has_scene_terms = any(kw in prompt_lower for kw in scene_keywords)
+        prompt_has_render_terms = any(kw in prompt_lower for kw in render_keywords)
+        
+        # Always include execute tool
+        execute_tool = next((t for t in all_tools if t.get('function', {}).get('name') == 'execute'), None)
+        if execute_tool:
+            selected_tools.append(execute_tool)
+        
+        # Include scene_context if user asks about scene/objects/materials
+        if prompt_has_scene_terms:
+            scene_context_tool = next((t for t in all_tools if t.get('function', {}).get('name') == 'scene_context'), None)
+            if scene_context_tool:
+                selected_tools.append(scene_context_tool)
+        
+        # Include list_objects and get_object for scene queries
+        if prompt_has_scene_terms:
+            list_objects_tool = next((t for t in all_tools if t.get('function', {}).get('name') == 'list_objects'), None)
+            get_object_tool = next((t for t in all_tools if t.get('function', {}).get('name') == 'get_object'), None)
+            if list_objects_tool:
+                selected_tools.append(list_objects_tool)
+            if get_object_tool:
+                selected_tools.append(get_object_tool)
+        
+        # Include material tools for material-related queries
+        if 'material' in prompt_lower or 'shader' in prompt_lower or 'texture' in prompt_lower or 'color' in prompt_lower:
+            list_materials = next((t for t in all_tools if t.get('function', {}).get('name') == 'list_materials'), None)
+            get_material = next((t for t in all_tools if t.get('function', {}).get('name') == 'get_material'), None)
+            if list_materials:
+                selected_tools.append(list_materials)
+            if get_material:
+                selected_tools.append(get_material)
+        
+        # Include hierarchy tools for structure/parent-child queries
+        if 'hierarchy' in prompt_lower or 'parent' in prompt_lower or 'structure' in prompt_lower or 'collection' in prompt_lower:
+            hierarchy_tool = next((t for t in all_tools if t.get('function', {}).get('name') == 'scene_hierarchy'), None)
+            find_related_tool = next((t for t in all_tools if t.get('function', {}).get('name') == 'find_related'), None)
+            if hierarchy_tool:
+                selected_tools.append(hierarchy_tool)
+            if find_related_tool:
+                selected_tools.append(find_related_tool)
+        
+        # Include render/viewport tools if user asks about images/rendering
+        if prompt_has_render_terms:
+            viewport_tool = next((t for t in all_tools if t.get('function', {}).get('name') == 'viewport'), None)
+            see_render_tool = next((t for t in all_tools if t.get('function', {}).get('name') == 'see_render'), None)
+            render_async_tool = next((t for t in all_tools if t.get('function', {}).get('name') == 'render_async'), None)
+            if viewport_tool:
+                selected_tools.append(viewport_tool)
+            if see_render_tool:
+                selected_tools.append(see_render_tool)
+            if render_async_tool:
+                selected_tools.append(render_async_tool)
+        
+        # If no specific tools selected, include at least essential ones
+        if len(selected_tools) <= 1:  # Only execute tool selected
+            # Add scene_context and basic query tools as fallback
+            scene_context_tool = next((t for t in all_tools if t.get('function', {}).get('name') == 'scene_context'), None)
+            list_objects_tool = next((t for t in all_tools if t.get('function', {}).get('name') == 'list_objects'), None)
+            if scene_context_tool:
+                selected_tools.append(scene_context_tool)
+            if list_objects_tool:
+                selected_tools.append(list_objects_tool)
+        
+        # Remove duplicates while preserving order
+        seen_names = set()
+        unique_tools = []
+        for tool in selected_tools:
+            tool_name = tool.get('function', {}).get('name')
+            if tool_name not in seen_names:
+                unique_tools.append(tool)
+                seen_names.add(tool_name)
+        
+        return unique_tools
 
     @staticmethod
     def _get_blender_tools() -> List[Dict[str, Any]]:
@@ -457,7 +615,7 @@ class LLMRequestBuilder :
         tool_results: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
         """
-        Build a request in OpenRouter/OpenAI format.
+        Build a request in OpenRouter/OpenAI format with token optimization.
         """
         selected_model, raw_instructions = LLMRequestBuilder._get_model_and_instructions(context)
         selected_model = model or selected_model or LLMRequestBuilder.DEFAULT_MODEL
@@ -467,57 +625,55 @@ class LLMRequestBuilder :
 
         blender_version = LLMRequestBuilder._get_blender_version()
 
-        system_parts: List[str] = []
-        system_parts.append(f"You are a helpful AI assistant for Blender {blender_version}, a 3D modeling and animation software.")
-        system_parts.append("You can help users create, modify, and manipulate 3D scenes, objects, materials, and animations.")
-        system_parts.append("You have access to tools to interact with Blender.")
+        # Get scene context for intelligent system message generation
+        scene_context = LLMRequestBuilder._get_scene_context(context)
         
-        system_parts.append(f"""
-CRITICAL - Blender {blender_version} API Guidelines:
-1. ALWAYS use bpy.context.temp_override() for operators requiring specific context (object mode, edit mode, etc.)
-2. For smooth shading, use: obj.data.polygons.foreach_set('use_smooth', [True] * len(obj.data.polygons)) instead of bpy.ops.object.shade_smooth()
-3. For applying transforms, select and make object active first, or use object.matrix_world manipulation
-4. Check if objects/materials exist before accessing: if 'ObjectName' in bpy.data.objects
-5. Use obj.select_set(True/False) instead of bpy.ops.object.select_all() when possible
-6. Validate list indices before accessing: if index < len(collection)
-7. Many operators have changed parameters in Blender 4.x - when in doubt, use minimal parameters
-8. For edit mode operations, ensure proper mode switching: bpy.ops.object.mode_set(mode='EDIT')
-9. Avoid deprecated parameters - if an operator fails with 'keyword unrecognized', retry without that parameter
-10. bpy_prop_collection has NO .clear() method! To clear: while len(collection) > 0: collection.remove(collection[0])
-11. NodeSocketShader has NO default_value! Only value sockets (NodeSocketColor, NodeSocketFloat, NodeSocketVector) have default_value
-12. To clear material slots: while obj.data.materials: obj.data.materials.pop()
-13. Check socket type before setting default_value: if hasattr(socket, 'default_value')
-14. Object rotation uses rotation_euler or rotation_quaternion, NOT rotation! Example: obj.rotation_euler = (0, 0, 1.57)
-15. Shader node inputs use exact names. Principled BSDF: inputs["Base Color"], inputs["Roughness"], inputs["Metallic"] - check node.inputs.keys() if unsure
-16. Always verify variable names are consistent - double-check for typos before executing
-17. Mesh select mode enum values are SHORT: 'VERT' (not VERTICES), 'EDGE' (not EDGES), 'FACE' (not FACES)
-18. Common short enums: 'LOC'/'ROT'/'SCALE', 'POS'/'NEG', 'X'/'Y'/'Z', 'ADD'/'SUBTRACT'/'MULTIPLY'
-19. node_tree.links.new() requires BOTH parameters: links.new(output_socket, input_socket) e.g., links.new(node1.outputs["BSDF"], node2.inputs["Surface"])""")
-
-        learned_errors = error_learning.get_error_summary_for_prompt(max_chars=1000)
-        if learned_errors:
-            system_parts.append(learned_errors)
-
+        # Get learned errors
+        learned_errors = error_learning.get_error_summary_for_prompt(max_chars=500)  # Reduced from 1000
+        
+        # Get instructions
         instructions = LLMRequestBuilder._get_enabled_instructions_from_collection(raw_instructions)
-        if instructions and isinstance(instructions, list):
-            system_parts.append("\nCustom instructions:\n" + "\n".join(instructions))
-
-        system_content = "\n".join(system_parts)
+        
+        # Generate optimized system message
+        system_content = system_message_generator.generate_system_message(
+            context=context,
+            learned_errors=learned_errors,
+            instructions=instructions,
+            scene_context=scene_context
+        )
 
         messages: List[Dict[str, Any]] = []
         if system_content:
             messages.append({"role": "system", "content": system_content})
 
+        # Get and optimize history
         if include_history:
-            messages.extend(LLMRequestBuilder._get_chat_messages_from_history(context, limit=10))
+            raw_history = LLMRequestBuilder._get_chat_messages_from_history(context, limit=20)  # Increased from 10
+            optimized_history = semantic_history_manager.optimize_history(
+                raw_history, 
+                prompt,
+                max_tokens=1500  # Limit history to 1500 tokens
+            )
+            messages.extend(optimized_history)
 
+        # Optimize tool results
         if tool_results:
             for tool_result in tool_results:
+                tool_name = tool_result.get('tool_name', 'unknown')
+                result_data = tool_result.get('result', {})
+                
+                # Optimize the tool response
+                optimized_result = tool_response_optimizer.optimize_response(
+                    tool_name=tool_name,
+                    result=result_data,
+                    max_tokens=300  # Limit each tool response to 300 tokens
+                )
+                
                 messages.append(
                     {
                         "role": "tool",
                         "tool_call_id": tool_result.get("tool_call_id"),
-                        "content": json.dumps(tool_result.get("result", {})),
+                        "content": json.dumps(optimized_result),
                     }
                 )
 
@@ -526,12 +682,31 @@ CRITICAL - Blender {blender_version} API Guidelines:
         if user_content:
             messages.append({"role": "user", "content": user_content})
 
-        request: Dict[str, Any] = {"model": selected_model, "messages": messages, "stream": True}
+        # Sanitize messages to remove non-standard fields (message_id, is_summary, etc.)
+        # that can cause "JSON parsing failed" errors from OpenRouter
+        sanitized_messages = LLMRequestBuilder._sanitize_messages(messages)
+        
+        request: Dict[str, Any] = {"model": selected_model, "messages": sanitized_messages, "stream": True}
 
-        tools = LLMRequestBuilder._get_blender_tools()
-        if tools:
-            request["tools"] = tools
+        # Get all tools and select relevant ones based on prompt (token optimization)
+        all_tools = LLMRequestBuilder._get_blender_tools()
+        selected_tools = LLMRequestBuilder._select_tools_for_prompt(prompt, all_tools)
+        if selected_tools:
+            request["tools"] = selected_tools
             request["tool_choice"] = "auto"
+
+        # Analyze token usage for logging
+        token_stats = optimize_request_tokens(
+            system_message=system_content,
+            history=sanitized_messages[1:] if sanitized_messages else [],  # Exclude system message
+            user_prompt=user_content,
+            tool_results=tool_results or []
+        )
+        
+        logger.info(f"Request token usage: {token_stats.total_tokens} total tokens "
+                   f"(system: {token_stats.system_tokens}, history: {token_stats.history_tokens}, "
+                   f"user: {token_stats.user_tokens}, tools: {token_stats.tool_tokens}) "
+                   f"- efficiency: {token_stats.efficiency_score():.2f}")
 
         return request
 
@@ -541,9 +716,12 @@ CRITICAL - Blender {blender_version} API Guidelines:
         try :
             from ..utils .history_manager import history_manager 
 
+            current_chat_id = getattr(context.scene, 'vibe4d_current_chat_id', '')
+            logger.debug(f"🔍 _get_chat_messages_from_history: Using chat_id='{current_chat_id}' for context scene '{context.scene.name if context.scene else 'None'}'")
+            
             messages =history_manager .get_chat_messages (context )
 
-
+            logger.debug(f"✓ Retrieved {len(messages)} messages from history (limit={limit})")
             return messages [-limit :]if len (messages )>limit else messages 
 
         except Exception as e :
@@ -595,3 +773,48 @@ CRITICAL - Blender {blender_version} API Guidelines:
         except Exception as e :
             logger .error (f"Failed to get custom instructions from collection: {str(e)}")
             return []
+
+    @staticmethod
+    def _get_scene_context(context: bpy.types.Context) -> Dict[str, Any]:
+        """Get scene context information for intelligent system message generation."""
+        try:
+            scene = context.scene
+            
+            # Count objects by type
+            object_counts = {}
+            for obj in scene.objects:
+                obj_type = obj.type
+                object_counts[obj_type] = object_counts.get(obj_type, 0) + 1
+            
+            # Count materials
+            material_count = len(bpy.data.materials)
+            
+            # Count collections
+            collection_count = len(scene.collection.children) + 1  # +1 for master collection
+            
+            # Get total object count
+            total_objects = len(scene.objects)
+            visible_objects = len([obj for obj in scene.objects if obj.visible_get()])
+            selected_objects = len(context.selected_objects)
+            
+            return {
+                'object_count': total_objects,
+                'visible_objects': visible_objects,
+                'selected_objects': selected_objects,
+                'object_counts': object_counts,
+                'material_count': material_count,
+                'collection_count': collection_count,
+                'scene_name': scene.name
+            }
+            
+        except Exception as e:
+            logger.error(f"Failed to get scene context: {str(e)}")
+            return {
+                'object_count': 0,
+                'visible_objects': 0,
+                'selected_objects': 0,
+                'object_counts': {},
+                'material_count': 0,
+                'collection_count': 1,
+                'scene_name': 'Unknown'
+            }

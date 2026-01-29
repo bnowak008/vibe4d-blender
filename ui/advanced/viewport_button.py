@@ -490,6 +490,8 @@ class ViewportButton:
     def _handle_button_click(self):
         """Handle button click to toggle UI."""
         try:
+            if ui_manager.is_ui_active():
+                return
 
             bpy.ops.vibe4d.show_advanced_ui()
         except Exception as e:

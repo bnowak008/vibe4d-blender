@@ -345,11 +345,23 @@ classes = [
 
 def register():
     for cls in classes:
-        bpy.utils.register_class(cls)
+        try:
+            if hasattr(bpy.types, cls.__name__):
+                bpy.utils.unregister_class(cls)
+        except (RuntimeError, ValueError):
+            pass
+        
+        try:
+            bpy.utils.register_class(cls)
+        except ValueError:
+            pass
     register_properties()
 
 
 def unregister():
     unregister_properties()
     for cls in reversed(classes):
-        bpy.utils.unregister_class(cls)
+        try:
+            bpy.utils.unregister_class(cls)
+        except (RuntimeError, ValueError):
+            pass
