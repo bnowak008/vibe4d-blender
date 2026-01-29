@@ -47,6 +47,29 @@ class KeymapManager :
             )
             kmi2 .active =True 
             self .keymaps .append ((km ,kmi2 ))
+            
+            # Additional accessibility shortcuts
+            # Ctrl+Shift+N: New chat
+            kmi_new_chat = km.keymap_items.new(
+                "vibe4d.new_chat",
+                type='N',
+                value='PRESS',
+                ctrl=True,
+                shift=True
+            )
+            kmi_new_chat.active = True
+            self.keymaps.append((km, kmi_new_chat))
+            logger.info("Added Ctrl+Shift+N shortcut for new chat")
+            
+            # Escape: Stop generation
+            kmi_stop = km.keymap_items.new(
+                "vibe4d.stop_generation",
+                type='ESC',
+                value='PRESS'
+            )
+            kmi_stop.active = True
+            self.keymaps.append((km, kmi_stop))
+            logger.info("Added Escape shortcut to stop generation")
 
         except Exception as e :
             logger .error (f"Failed to register keymaps: {str(e)}")

@@ -1209,9 +1209,14 @@ class UIManager:
                     error_data = str(error)
 
                 from ...utils.error_utils import create_error_context
+                from ...utils.error_explanations import categorize_error, get_error_explanation
+                
+                # Categorize the error and get user-friendly explanation
+                error_category = categorize_error(str(error))
+                explanation = get_error_explanation(error_category, str(error)[:200], self._api_error_retry_count)
+                error_content = explanation['formatted']
+                
                 error_context = create_error_context(error_data)
-
-                error_content = error_context['formatted_message']
 
                 if self.components:
 
@@ -1238,8 +1243,8 @@ class UIManager:
                 if self.state.target_area:
                     self.state.target_area.tag_redraw()
 
-                logger.debug(f"Error details - Code: {error_context['code']}, Severity: {error_context['severity']}, "
-                             f"Retryable: {error_context['retryable']}")
+                logger.debug(f"Error details - Category: {error_category}, Severity: {error_context.get('severity')}, "
+                             f"Retryable: {error_context.get('retryable')}")
 
             except Exception as e:
                 logger.error(f"Error handling API error: {e}")
@@ -3291,6 +3296,42 @@ class UIManager:
 
         except Exception as e:
             logger.error(f"Error sending render status block: {e}")
+
+    def save_ui_state(self, context):
+        """Save UI state for recovery after Blender restart."""
+        try:
+            import bpy
+            # Store current chat ID and view state
+            current_chat_id = getattr(context.scene, 'vibe4d_current_chat_id', '')
+            current_view = self.factory.current_view.value if hasattr(self.factory, 'current_view') else 'main'
+            
+            # Store in scene properties for persistence
+            context.scene.vibe4d_ui_state_chat_id = current_chat_id
+            context.scene.vibe4d_ui_state_view = current_view
+            
+            logger.debug(f"Saved UI state: chat_id='{current_chat_id}', view='{current_view}'")
+            return True
+        except Exception as e:
+            logger.warning(f"Failed to save UI state: {e}")
+            return False
+    
+    def restore_ui_state(self, context):
+        """Restore UI state after Blender restart."""
+        try:
+            import bpy
+            # Restore chat ID if it was saved
+            saved_chat_id = getattr(context.scene, 'vibe4d_ui_state_chat_id', '')
+            saved_view = getattr(context.scene, 'vibe4d_ui_state_view', 'main')
+            
+            if saved_chat_id:
+                context.scene.vibe4d_current_chat_id = saved_chat_id
+                logger.debug(f"Restored UI state: chat_id='{saved_chat_id}', view='{saved_view}'")
+                return True
+            
+            return False
+        except Exception as e:
+            logger.warning(f"Failed to restore UI state: {e}")
+            return False
 
 
 ui_manager = UIManager()
