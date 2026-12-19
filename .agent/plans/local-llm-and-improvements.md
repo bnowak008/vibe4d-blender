@@ -314,4 +314,17 @@ llama-server :8080/v1, vLLM :8000/v1).
 
 ## Validation log
 
-(to be filled during implementation)
+- 2026-02-06 pre-plan research completed (line numbers in this plan are from
+  `openrouter` HEAD; working tree = openrouter HEAD + uncommitted cleanup).
+- Plan written; implementation starts at Phase 0.
+- 2026-12-18 ac9cef3: all EmalakAI refs removed (client.py + auth/ deleted,
+  connectivity probes neutralized to HEAD openrouter.ai — verified live 200,
+  upstream GitHub link dropped). Phase 1.5 added.
+- 2026-12-18 febaa52: renamed Vibe4D → Kiln (Phase 1.5.2-1.5.6), config-dir
+  migration in storage.py, Phase 3 flipped local-first. compileall clean;
+  grep -rIi vibe4d|emalak clean except storage.py migration literal + this plan.
+- 2026-12-18 Phase 0/1 audit: dist/kiln.zip builds clean; test_phase3 pyc gone;
+  still open: .pytest_cache dir, dist/vibe4d.zip tracked (76 MB), .gitignore,
+  KILN_VERSION unification, dead-module deletions (performance_autotuner,
+  async_storage, packages/websocket, bridges). error_explanations.py removed
+  from dead list — used by manager.py:1218. Blender smoke test still pending.
