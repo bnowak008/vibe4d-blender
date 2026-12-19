@@ -455,7 +455,7 @@ class UIManager:
 
             from ...llm.request_builder import LLMRequestBuilder
             from ...api.enhanced_openrouter_client import enhanced_openrouter_client
-            from ...utils.storage import secure_storage
+            from ...utils.storage import config_storage
 
             if not enhanced_openrouter_client.is_ready_for_new_request():
                 logger.info("Enhanced OpenRouter client is busy or has active connection, waiting...")
@@ -465,7 +465,7 @@ class UIManager:
             current_chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
             logger.info(f"🚀 Starting API generation for chat_id='{current_chat_id}' in scene '{context.scene.name if context.scene else 'None'}'")
 
-            provider_cfg = secure_storage.load_provider_config()
+            provider_cfg = config_storage.load_provider_config()
             api_key = provider_cfg.get("api_key")
             if not api_key and provider_cfg.get("type") == "openrouter":
                 logger.error("OpenRouter API key not set")

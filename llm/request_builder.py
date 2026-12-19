@@ -831,9 +831,9 @@ class LLMRequestBuilder:
         # OpenRouter-only extras. Falls back to OpenRouter behavior if storage
         # is unavailable.
         try:
-            from ..utils.storage import secure_storage, DEFAULT_HISTORY_TOKEN_BUDGETS
+            from ..utils.storage import config_storage, DEFAULT_HISTORY_TOKEN_BUDGETS
 
-            provider_cfg = secure_storage.load_provider_config()
+            provider_cfg = config_storage.load_provider_config()
         except Exception as e:
             logger.debug(f"Provider config unavailable for request build: {e}")
             provider_cfg = {

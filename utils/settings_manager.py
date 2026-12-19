@@ -7,7 +7,7 @@ Handles global persistence of user preferences like model selections.
 import bpy
 
 from .logger import logger
-from .storage import secure_storage
+from .storage import config_storage
 
 
 class SettingsManager:
@@ -25,7 +25,7 @@ class SettingsManager:
 
             from ..llm.models import DEFAULT_MODEL
 
-            saved_settings = secure_storage.load_settings()
+            saved_settings = config_storage.load_settings()
 
             if saved_settings:
 
@@ -56,7 +56,7 @@ class SettingsManager:
                 "model": current_model,
             }
 
-            return secure_storage.save_settings(settings_data)
+            return config_storage.save_settings(settings_data)
 
         except Exception as e:
             logger.error(f"Failed to save settings: {str(e)}")
@@ -87,7 +87,7 @@ class SettingsManager:
 
             from ..llm.models import DEFAULT_MODEL
 
-            secure_storage.clear_settings()
+            config_storage.clear_settings()
 
             context.scene.kiln_model = DEFAULT_MODEL
 

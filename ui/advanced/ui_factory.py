@@ -651,8 +651,8 @@ class ImprovedUIFactory:
             # provider config (local server needs no key) both mean the user
             # can chat right away.
             try:
-                from ...utils.storage import secure_storage
-                has_credentials = secure_storage.has_credentials()
+                from ...utils.storage import config_storage
+                has_credentials = config_storage.has_credentials()
             except Exception:
                 has_credentials = False
 

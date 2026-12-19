@@ -20,8 +20,8 @@ _NO_MODELS_ITEM_ID = "__kiln_no_models__"
 def _get_provider_type() -> str:
     """Effective provider type ("openrouter" | "openai_compat"); local-first."""
     try:
-        from ..utils.storage import secure_storage
-        return secure_storage.load_provider_config().get('type', 'openai_compat')
+        from ..utils.storage import config_storage
+        return config_storage.load_provider_config().get('type', 'openai_compat')
     except Exception:
         return 'openrouter'
 
@@ -96,10 +96,10 @@ def fetch_models_background():
     def fetch():
         global _cached_models, _is_fetching
         try:
-            from ..utils.storage import secure_storage
+            from ..utils.storage import config_storage
             from ..api.enhanced_openrouter_client import enhanced_openrouter_client
             
-            provider = secure_storage.load_provider_config()
+            provider = config_storage.load_provider_config()
             api_key = provider.get('api_key')
             if provider.get('type') == 'openrouter' and not api_key:
                 _is_fetching = False

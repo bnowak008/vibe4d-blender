@@ -6,7 +6,7 @@ from .json_utils import BlenderJSONEncoder, to_json_serializable
 from .logger import logger
 from .scene_handler import scene_handler
 from .settings_manager import settings_manager
-from .storage import secure_storage
+from .storage import config_storage
 from .error_recovery import (
     error_recovery,
     ErrorSeverity,
@@ -21,7 +21,7 @@ classes = []
 __all__ = [
     "classes",
     "logger",
-    "secure_storage",
+    "config_storage",
     "settings_manager",
     "scene_handler",
     "BlenderJSONEncoder",

@@ -400,12 +400,12 @@ class AuthView(BaseView):
 
         def verify():
             try:
-                from ....utils.storage import secure_storage
+                from ....utils.storage import config_storage
 
                 logger.info(f"Starting API key validation...")
 
                 try:
-                    secure_storage.save_openrouter_api_key(api_key)
+                    config_storage.save_openrouter_api_key(api_key)
                     success = True
                     data_or_error = {"status": "authenticated"}
                 except Exception as e:
@@ -558,10 +558,10 @@ class AuthView(BaseView):
         the server answers, or the no-connection view with local hints if not.
         """
         try:
-            from ....utils.storage import secure_storage, PROVIDER_OPENAI_COMPAT
-            cfg = secure_storage.load_provider_config()
+            from ....utils.storage import config_storage, PROVIDER_OPENAI_COMPAT
+            cfg = config_storage.load_provider_config()
             cfg['type'] = PROVIDER_OPENAI_COMPAT
-            if not secure_storage.save_provider_config(cfg):
+            if not config_storage.save_provider_config(cfg):
                 logger.error("Local server onboarding: failed to save provider config")
                 self._show_error(True)
                 return

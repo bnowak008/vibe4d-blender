@@ -1,7 +1,11 @@
 """
-Secure storage utility for Kiln addon.
+Local config storage utility for Kiln addon.
 
-Handles persistent storage of user credentials and custom instructions.
+Handles persistent storage of user credentials, provider config, settings and
+chat history as JSON files under ~/.config/blender/kiln. NOTE: files are
+plaintext on disk (the pre-Phase-4 name "SecureStorage" overstated this); the
+config dir and files are created 0700/0600 to limit exposure to the user's
+own account.
 """
 
 import json
@@ -51,8 +55,8 @@ def normalize_provider_base_url(base_url: Optional[str]) -> Optional[str]:
     return url
 
 
-class SecureStorage:
-    """Secure storage for user credentials and settings."""
+class LocalConfigStorage:
+    """Plaintext-JSON config storage under the user's config directory."""
 
     def __init__(self):
         self.config_dir = self._get_config_dir()
@@ -64,6 +68,19 @@ class SecureStorage:
 
         self._migrate_legacy_config_dir()
         self.config_dir.mkdir(parents=True, exist_ok=True)
+        self._harden_config_dir()
+
+    def _harden_config_dir(self):
+        """Restrict the config dir to the owner (0700).
+
+        Files hold plaintext keys/settings (0600 via _atomic_write); the dir
+        itself must not be world/group readable either. Best-effort — a
+        failure here never blocks storage use.
+        """
+        try:
+            os.chmod(self.config_dir, 0o700)
+        except Exception as e:
+            logger.debug(f"Could not tighten config dir permissions: {e}")
 
     def _migrate_legacy_config_dir(self):
         """One-time move of data from the pre-rename 'vibe4d' config directory.
@@ -178,7 +195,7 @@ class SecureStorage:
     def save_credentials(
         self, user_id: str, token: str, email: str = "", plan: str = ""
     ) -> bool:
-        """Save user credentials securely."""
+        """Save user credentials to the config dir (plaintext JSON, 0600)."""
         try:
             credentials = {
                 "user_id": user_id,
@@ -552,7 +569,7 @@ class SecureStorage:
             return False
 
     def save_openrouter_api_key(self, api_key: str) -> bool:
-        """Save OpenRouter API key securely."""
+        """Save OpenRouter API key (plaintext JSON, 0600 — see class docstring)."""
         try:
             api_key = (api_key or "").strip()
             if not api_key:
@@ -744,7 +761,7 @@ class SecureStorage:
             return False
 
 
-secure_storage = SecureStorage()
+config_storage = LocalConfigStorage()
 
 
 def repair_storage(
@@ -767,7 +784,7 @@ def repair_storage(
     Returns:
         bool: True if all storage files are readable (or fixed) afterwards.
     """
-    storage = secure_storage
+    storage = config_storage
     files = [
         storage.credentials_file,
         storage.instructions_file,
@@ -853,7 +870,7 @@ def reset_storage(preserve_config: bool = True) -> bool:
     Returns:
         bool: True if all targeted files are gone afterwards.
     """
-    storage = secure_storage
+    storage = config_storage
 
     files = [
         storage.credentials_file,

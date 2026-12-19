@@ -506,12 +506,12 @@ class SettingsView(BaseView):
 
         try:
             from ....utils.instructions_manager import instruction_manager
-            from ....utils.storage import secure_storage
+            from ....utils.storage import config_storage
 
             current_instruction_in_scene = getattr(context.scene, 'kiln_custom_instruction', '')
 
             if not current_instruction_in_scene:
-                saved_instruction = secure_storage.load_custom_instruction()
+                saved_instruction = config_storage.load_custom_instruction()
                 if saved_instruction:
                     context.scene.kiln_custom_instruction = str(saved_instruction)
                     logger.info(
@@ -551,10 +551,10 @@ class SettingsView(BaseView):
         current_y = content_start_y
 
         # --- LLM Provider section (plan 3.4) ---
-        from ....utils.storage import (secure_storage, PROVIDER_OPENAI_COMPAT,
+        from ....utils.storage import (config_storage, PROVIDER_OPENAI_COMPAT,
                                        PROVIDER_OPENROUTER, LOCAL_DEFAULT_BASE_URL,
                                        OPENROUTER_BASE_URL)
-        provider_cfg = secure_storage.load_provider_config()
+        provider_cfg = config_storage.load_provider_config()
         self.provider_type = provider_cfg.get('type', PROVIDER_OPENAI_COMPAT)
         provider_base_url = provider_cfg.get('base_url') or (
             LOCAL_DEFAULT_BASE_URL if self.provider_type == PROVIDER_OPENAI_COMPAT
@@ -720,8 +720,8 @@ class SettingsView(BaseView):
 
         api_key_current_y = current_y - get_container_internal_padding()
 
-        from ....utils.storage import secure_storage
-        saved_api_key = secure_storage.load_openrouter_api_key()
+        from ....utils.storage import config_storage
+        saved_api_key = config_storage.load_openrouter_api_key()
         api_key_input = TextInput(
             x=get_left_margin() + get_container_internal_padding(),
             y=api_key_current_y - get_input_height(),
@@ -1092,8 +1092,8 @@ class SettingsView(BaseView):
                 def update_ui():
                     self.is_validating_api_key = False
                     if is_valid:
-                        from ....utils.storage import secure_storage
-                        secure_storage.save_openrouter_api_key(api_key)
+                        from ....utils.storage import config_storage
+                        config_storage.save_openrouter_api_key(api_key)
                         self.api_key_status = "valid"
                         logger.info("API key saved and validated successfully")
                         if 'api_key_input' in self.components:
@@ -1158,8 +1158,8 @@ class SettingsView(BaseView):
     def _check_api_key_status(self):
         """Check and set the current API key status."""
         try:
-            from ....utils.storage import secure_storage
-            api_key = secure_storage.load_openrouter_api_key()
+            from ....utils.storage import config_storage
+            api_key = config_storage.load_openrouter_api_key()
             if api_key:
                 self.api_key_status = "valid"
             else:
@@ -1218,8 +1218,8 @@ class SettingsView(BaseView):
         if self.provider_status == 'error':
             return "✗ " + (self.provider_error or "connection failed")
         try:
-            from ....utils.storage import secure_storage
-            cfg = secure_storage.load_provider_config()
+            from ....utils.storage import config_storage
+            cfg = config_storage.load_provider_config()
             if cfg.get('type') == 'openai_compat':
                 return "Local server: " + (cfg.get('base_url') or "http://localhost:11434/v1")
             return "Provider: OpenRouter (cloud)"
@@ -1246,9 +1246,9 @@ class SettingsView(BaseView):
     def _reload_provider_section(self):
         """Re-read saved provider state into the section's widgets."""
         try:
-            from ....utils.storage import (secure_storage, PROVIDER_OPENAI_COMPAT,
+            from ....utils.storage import (config_storage, PROVIDER_OPENAI_COMPAT,
                                            LOCAL_DEFAULT_BASE_URL, OPENROUTER_BASE_URL)
-            cfg = secure_storage.load_provider_config()
+            cfg = config_storage.load_provider_config()
             self.provider_type = cfg.get('type', PROVIDER_OPENAI_COMPAT)
             if 'provider_type_button' in self.components:
                 self.components['provider_type_button'].set_text(self._get_provider_type_label())
@@ -1279,13 +1279,13 @@ class SettingsView(BaseView):
     def _handle_provider_type_toggle(self):
         """Switch between the local model server and OpenRouter."""
         try:
-            from ....utils.storage import (secure_storage, PROVIDER_OPENAI_COMPAT,
+            from ....utils.storage import (config_storage, PROVIDER_OPENAI_COMPAT,
                                            PROVIDER_OPENROUTER)
-            cfg = secure_storage.load_provider_config()
+            cfg = config_storage.load_provider_config()
             new_type = (PROVIDER_OPENROUTER if cfg.get('type') == PROVIDER_OPENAI_COMPAT
                         else PROVIDER_OPENAI_COMPAT)
             cfg['type'] = new_type
-            if secure_storage.save_provider_config(cfg):
+            if config_storage.save_provider_config(cfg):
                 self.provider_status = 'saved'
                 self.provider_error = None
                 self._reload_provider_section()
@@ -1304,9 +1304,9 @@ class SettingsView(BaseView):
     def _handle_save_provider_click(self):
         """Persist base URL + optional key from the provider section."""
         try:
-            from ....utils.storage import (secure_storage, normalize_provider_base_url,
+            from ....utils.storage import (config_storage, normalize_provider_base_url,
                                            PROVIDER_OPENAI_COMPAT)
-            cfg = secure_storage.load_provider_config()
+            cfg = config_storage.load_provider_config()
 
             if cfg.get('type') == PROVIDER_OPENAI_COMPAT:
                 url_widget = self.components.get('base_url_input')
@@ -1327,7 +1327,7 @@ class SettingsView(BaseView):
                     key = key_widget.get_text()
                 cfg['api_key'] = (key or "").strip() or None
 
-            if secure_storage.save_provider_config(cfg):
+            if config_storage.save_provider_config(cfg):
                 self.provider_status = 'saved'
                 self.provider_error = None
                 self._reload_provider_section()
@@ -1362,8 +1362,8 @@ class SettingsView(BaseView):
                     if ok:
                         self.provider_status = 'ok'
                         try:
-                            from ....utils.storage import secure_storage
-                            self.provider_ok_endpoint = (secure_storage.load_provider_config()
+                            from ....utils.storage import config_storage
+                            self.provider_ok_endpoint = (config_storage.load_provider_config()
                                                          .get('base_url'))
                         except Exception:
                             pass

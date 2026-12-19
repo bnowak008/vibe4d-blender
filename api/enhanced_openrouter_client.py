@@ -139,9 +139,9 @@ class EnhancedOpenRouterClient:
         """Load the effective provider config (lazy import: storage is bpy-free
         but we keep module import order robust at addon load time)."""
         try:
-            from ..utils.storage import secure_storage
+            from ..utils.storage import config_storage
 
-            return secure_storage.load_provider_config()
+            return config_storage.load_provider_config()
         except Exception as e:
             logger.warning(
                 f"Could not load provider config, using OpenRouter default: {e}"

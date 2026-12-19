@@ -10,7 +10,7 @@ import time
 import bpy
 
 from ..utils.logger import logger
-from ..utils.storage import secure_storage
+from ..utils.storage import config_storage
 
 
 class InstructionManager:
@@ -30,7 +30,7 @@ class InstructionManager:
 
         try:
 
-            saved_instruction = secure_storage.load_custom_instruction()
+            saved_instruction = config_storage.load_custom_instruction()
 
             if saved_instruction is None:
                 logger.info("No saved custom instruction found")
@@ -52,7 +52,7 @@ class InstructionManager:
         try:
             instruction = getattr(context.scene, "kiln_custom_instruction", "")
 
-            success = secure_storage.save_custom_instruction(instruction)
+            success = config_storage.save_custom_instruction(instruction)
 
             if success:
                 logger.debug(
@@ -73,7 +73,7 @@ class InstructionManager:
 
             context.scene.kiln_custom_instruction = ""
 
-            secure_storage.clear_custom_instruction()
+            config_storage.clear_custom_instruction()
 
             logger.info("Custom instruction cleared")
             return True
@@ -192,7 +192,7 @@ class InstructionManager:
 
         try:
 
-            saved_instruction = secure_storage.load_custom_instruction()
+            saved_instruction = config_storage.load_custom_instruction()
 
             if saved_instruction is None:
                 logger.info("No saved custom instruction found for force reload")

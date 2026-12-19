@@ -219,8 +219,8 @@ class NoConnectionView(BaseView):
                 # both count — the old kiln_authenticated WM flag is gone.
                 has_credentials = False
                 try:
-                    from ....utils.storage import secure_storage
-                    has_credentials = secure_storage.has_credentials()
+                    from ....utils.storage import config_storage
+                    has_credentials = config_storage.has_credentials()
                 except Exception:
                     pass
 
@@ -295,8 +295,8 @@ class NoConnectionView(BaseView):
     def get_provider_config_safe() -> Dict[str, Any]:
         """Load provider config, degrading to OpenRouter behavior on any error."""
         try:
-            from ....utils.storage import secure_storage
-            return secure_storage.load_provider_config()
+            from ....utils.storage import config_storage
+            return config_storage.load_provider_config()
         except Exception as e:
             logger.debug(f"Provider config unavailable ({e}); assuming OpenRouter")
             return {"type": "openrouter", "base_url": "https://openrouter.ai/api/v1"}

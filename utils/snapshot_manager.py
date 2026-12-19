@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 import bpy
 
 from .logger import logger
-from .storage import SecureStorage
+from .storage import LocalConfigStorage
 
 
 class SnapshotManager:
@@ -35,7 +35,7 @@ class SnapshotManager:
             return
         self._initialized = True
 
-        storage = SecureStorage()
+        storage = LocalConfigStorage()
         self.config_dir = storage.config_dir
         self.snapshots_dir = self.config_dir / "snapshots"
         self.manifest_file = self.snapshots_dir / "manifest.json"
