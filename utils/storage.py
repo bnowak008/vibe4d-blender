@@ -455,6 +455,11 @@ class SecureStorage:
         """
         Save global settings.
 
+        Plan Phase 4: settings.json holds a single canonical "model" key.
+        (Legacy files may still contain agent_model/ask_model/mode copies —
+        load_settings() falls back to them; provider type lives ONLY in
+        provider.json, never duplicated here.)
+
         Args:
             settings_data: Dictionary containing settings data
 
@@ -469,21 +474,23 @@ class SecureStorage:
                 )
                 return False
 
-            normalized_settings = {
-                "agent_model": str(
-                    settings_data.get("agent_model", "openai/gpt-4o-mini")
-                ),
-                "ask_model": str(settings_data.get("ask_model", "openai/gpt-4o-mini")),
-                "model": str(settings_data.get("model", "openai/gpt-4o-mini")),
-                "mode": str(settings_data.get("mode", "agent")),
-            }
+            from ..llm.models import (
+                DEFAULT_MODEL,  # local import: avoid utils<->llm package cycle
+            )
+
+            model = (
+                settings_data.get("model")
+                or settings_data.get("agent_model")
+                or settings_data.get("ask_model")
+                or DEFAULT_MODEL
+            )
+
+            normalized_settings = {"model": str(model)}
 
             success = self._atomic_write(self.settings_file, normalized_settings)
 
             if success:
-                logger.info(
-                    f"Saved settings: agent_model={normalized_settings['agent_model']}, ask_model={normalized_settings['ask_model']}, mode={normalized_settings['mode']}"
-                )
+                logger.info(f"Saved settings: model={normalized_settings['model']}")
             else:
                 logger.error("Failed to save settings")
 
@@ -512,14 +519,18 @@ class SecureStorage:
                 logger.error("Invalid settings file format: expected dict")
                 return None
 
-            settings = {
-                "agent_model": str(data.get("agent_model", "openai/gpt-4o-mini")),
-                "ask_model": str(data.get("ask_model", "openai/gpt-4o-mini")),
-                "model": str(data.get("model", "openai/gpt-4o-mini")),
-                "mode": str(data.get("mode", "agent")),
-            }
+            from ..llm.models import (
+                DEFAULT_MODEL,  # local import: avoid utils<->llm package cycle
+            )
 
-            return settings
+            model = (
+                data.get("model")
+                or data.get("agent_model")
+                or data.get("ask_model")
+                or DEFAULT_MODEL
+            )
+
+            return {"model": str(model)}
 
         except json.JSONDecodeError as e:
             logger.error(f"Invalid settings file format: {str(e)}")
