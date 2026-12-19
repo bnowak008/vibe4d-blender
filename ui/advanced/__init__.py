@@ -3,7 +3,6 @@ Advanced UI system for Kiln addon.
 Provides a next-level custom UI with components, views, and advanced rendering.
 """
 
-from . import panels
 from . import ui
 from .blender_theme_integration import blender_theme, get_theme_color
 from .colors import Colors
@@ -47,7 +46,6 @@ __all__ = [
     'UIStateManager',
     'viewport_button',
     'classes',
-    'panels',
     'ui',
 ]
 
@@ -59,7 +57,6 @@ logger = logging.getLogger(__name__)
 def register():
     """Register the advanced UI system."""
 
-    panels.register()
     ui.register()
 
     def delayed_viewport_button_enable():
@@ -114,4 +111,3 @@ def unregister():
         logger.debug(f"Could not cleanup URL image manager: {e}")
 
     ui.unregister()
-    panels.unregister()

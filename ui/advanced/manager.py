@@ -300,8 +300,6 @@ class UIManager:
                 on_history=self._handle_history,
                 on_settings=self._handle_settings,
                 on_model_change=self._handle_model_change,
-                on_auth_submit=self._handle_auth_submit,
-                on_get_license=self._handle_get_license,
                 on_stop_generation=self.factory._handle_stop_generation
             )
 
@@ -1651,33 +1649,6 @@ class UIManager:
         except Exception as e:
             logger.error(f"Error updating model selection: {e}")
 
-    def _handle_auth_submit(self):
-        """Handle authentication/license submission."""
-        logger.info("Auth submit clicked")
-
-        current_view = self.factory.views.get(self.factory.current_view)
-        if current_view and hasattr(current_view, 'get_license_key'):
-            license_key = current_view.get_license_key()
-        else:
-            license_key = ""
-
-        if license_key:
-            logger.info(f"Processing license key: {license_key[:10]}...")
-
-            self._authenticate_success()
-        else:
-            logger.warning("No license key provided")
-
-    def _handle_get_license(self):
-        """Handle get license link click."""
-        logger.info("Get license clicked")
-
-    def _authenticate_success(self):
-        """Handle successful authentication."""
-        logger.info("Authentication successful")
-
-        self.factory.switch_to_view(ViewState.MAIN)
-
     def enable_overlay(self, target_area=None):
         """Enable the custom overlay."""
         try:
@@ -2714,8 +2685,6 @@ class UIManager:
                 on_history=self._handle_history,
                 on_settings=self._handle_settings,
                 on_model_change=self._handle_model_change,
-                on_auth_submit=self._handle_auth_submit,
-                on_get_license=self._handle_get_license,
                 on_stop_generation=self.factory._handle_stop_generation
             )
 
