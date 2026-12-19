@@ -20,6 +20,15 @@ Scope notes:
 
 ---
 
+## Phase 0 — Pre-flight verification (do first)
+
+- [ ] Smoke-test HEAD in Blender (validates b619944 at runtime: websocket client
+      removal, error_recovery wiring, history auto-optimization): rebuild
+      `dist/vibe4d.zip` via `python3 build.py`, install, smoke chat.
+- [ ] Delete stale artifacts: root `__pycache__/*.pyc` (incl. test_phase3_* pyc),
+      `.pytest_cache/`.
+- [ ] Create feature branch `feat/local-llm` from HEAD.
+
 ## Phase 1 — Hygiene & dead-code removal (low risk, high value)
 
 - [ ] Delete dead modules (verified zero importers):
