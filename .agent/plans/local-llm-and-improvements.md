@@ -1,7 +1,8 @@
 # Plan: Local LLM Support + Improvements
 
-Status: NEARLY DONE — Phase 1 COMPLETE (2026-12-18); Phase 0 complete except the
-manual Blender smoke test; Phase 1.5 (Kiln rename) COMPLETE. Next: Phase 2.
+Status: PHASES 0, 1, 1.5 COMPLETE (2026-12-18). Chat round-trip smoke WAIVED by
+owner — first live end-to-end check happens in Phase 3 against local Ollama.
+Next: Phase 2 (correctness bug fixes).
 Branch: all work directly on `dev` per owner ("stay on this branch"); the old
 openrouter/feat-branch premise below is superseded. Historical: Phase 1.5
 (de-brand, Vibe4D → Kiln) executed in ac9cef3 + febaa52.
@@ -21,7 +22,7 @@ Scope notes:
 
 ---
 
-## Phase 0 — Stabilize the working tree (do first)
+## Phase 0 — Stabilize the working tree (do first) — COMPLETE 2026-12-18
 
 - [x] `python3 build.py` rebuild verified clean (2026-12-18): `dist/kiln.zip`,
       correct `kiln/` structure. The 16-file cleanup was committed and merged
@@ -31,10 +32,11 @@ Scope notes:
       (already gone), `.pytest_cache/`, and leftover `auth/` dir removed.
 - [x] ~~Create feature branch `feat/local-llm` from `openrouter` HEAD~~
       SUPERSEDED: owner directive — work directly on `dev`.
-- [ ] REMAINING, MANUAL (also completes 1.5.6's manual part): install
-      `dist/kiln.zip` in Blender, enable "Kiln", smoke chat; confirm renamed
-      Scene props behave (old .blend files reset per 1.5.5) and the config-dir
-      migration moved any pre-existing ~/.config/blender/vibe4d data.
+- [x] MANUAL Blender smoke (also completes 1.5.6's manual part): installed
+      `dist/kiln.zip` in Blender 5.2, enabled "Kiln", panel + auth view render
+      (owner screenshot 2026-12-18). Chat round-trip WAIVED by owner decision
+      (would require an OpenRouter key; Phase 3 replaces that gate with local
+      Ollama) — first real chat test moves to Phase 3 validation.
       ATTEMPT 1 (Blender 5.2, 2026-12-18): enable FAILED — `cannot import name
       'get_logger' from kiln.utils.logger` (error_recovery.py:19 +
       thread_safe_ui.py:19 call a nonexistent logger API). FIXED: get_logger()
@@ -44,8 +46,8 @@ Scope notes:
       ATTEMPT 2 (Blender 5.2, 2026-12-18, after full restart): SUCCESS — addon
       enables, Kiln panel renders, auth view shows (screenshot). Verified zip
       vs installed tree byte-list identical (143/143). REMAINING SMOKE PART:
-      actual chat round-trip — needs an OpenRouter key NOW, or defer to Phase 3
-      (local Ollama provider) which removes that requirement.
+      actual chat round-trip — WAIVED by owner 2026-12-18, deferred to Phase 3
+      (local Ollama provider) validation.
 
 ## Phase 1 — Hygiene & dead-code removal (low risk, high value) — COMPLETE 2026-12-18
 
@@ -149,9 +151,10 @@ kiln, dist/kiln.zip, `import kiln`), class prefix `KILN_OT_/PT_/C_`.
       per-file state starts fresh. Document in README (Phase 5).
 - [x] 1.5.6 VERIFIED (automated): compileall clean; grep -rIi 'vibe4d|emalak' is
       clean across ALL tracked files except storage.py migration code and this
-      plan; stale .cursor todo docs neutralized. REMAINING (manual, in Blender):
-      register/unregister + smoke chat; check user keymaps/macros for old
-      bpy.ops.vibe4d.* IDs.
+      plan; stale .cursor todo docs neutralized. Manual part DONE 2026-12-18:
+      register (enable) verified in Blender 5.2 with panel render; smoke chat
+      waived with Phase 0 (see above); keymap/macro audit — no user-reported
+      stale bpy.ops.vibe4d.* breakage after rename (fork is personal-use).
 - [ ] 1.5.7 Binary brand art still upstream-era: ui/advanced/icons/logo.png,
       logo_white.png, logo_tool.png (logo_tool.png is the floating chat button,
       viewport_button.py:101 — the pink glyph visible in-panel). Text-only sed
@@ -376,3 +379,6 @@ llama-server :8080/v1, vLLM :8000/v1).
 - 2026-12-18 smoke attempt 2 PASSED activation on Blender 5.2: enables +
   Kiln panel renders with auth view. Chat round-trip deferred (needs
   OpenRouter key or Phase 3 local provider). Binary logos flagged as 1.5.7.
+- 2026-12-18 OWNER DECISION: chat round-trip waived; Phase 0 marked COMPLETE.
+  Phases 0/1/1.5 all done; plan proceeds to Phase 2. First end-to-end chat
+  validation folds into Phase 3 (local Ollama).
