@@ -35,6 +35,12 @@ Scope notes:
       `dist/kiln.zip` in Blender, enable "Kiln", smoke chat; confirm renamed
       Scene props behave (old .blend files reset per 1.5.5) and the config-dir
       migration moved any pre-existing ~/.config/blender/vibe4d data.
+      ATTEMPT 1 (Blender 5.2, 2026-12-18): enable FAILED — `cannot import name
+      'get_logger' from kiln.utils.logger` (error_recovery.py:19 +
+      thread_safe_ui.py:19 call a nonexistent logger API). FIXED: get_logger()
+      added to utils/logger.py (returns the AddonLogger singleton). Static
+      import-name sweep (ast checker over all relative imports) then found only
+      guarded/latent issues — see Phase 2 "smoke-test findings". RETEST needed.
 
 ## Phase 1 — Hygiene & dead-code removal (low risk, high value) — COMPLETE 2026-12-18
 
@@ -147,6 +153,20 @@ kiln, dist/kiln.zip, `import kiln`), class prefix `KILN_OT_/PT_/C_`.
       those items directly against kiln_* names.
 
 ## Phase 2 — Correctness bug fixes (pre-feature)
+
+- [ ] **Smoke-test findings (2026-12-18, static import-name sweep).** Two
+      committed-but-broken features wired to nonexistent APIs (both swallowed
+      by try/except, so they degrade silently — check console for these errors):
+  - utils/error_recovery.py:527/:541 lazy-import `repair_storage` /
+    `reset_storage` from utils/storage.py — neither exists, so STORAGE_REPAIR
+    and STORAGE_RESET recovery actions always fail. Implement them on the
+    SecureStorage API or rewire the actions.
+  - ui/advanced/manager.py:3166 imports `components.render_progress.
+    RenderProgressComponent` — module doesn't exist, so the render-progress
+    overlay never appears (guarded; logs "Error creating render progress
+    component").
+  - FIXED same day: get_logger missing from utils/logger.py (broke addon
+    enable outright).
 
 - [ ] **Custom instructions never sent (silent bug).** request_builder.py:173 and
       :747 read `vibe4d_custom_instructions` (plural — a CollectionProperty with

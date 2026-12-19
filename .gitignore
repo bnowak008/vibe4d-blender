@@ -11,6 +11,7 @@ dist/
 .vscode/
 .pytest_cache/
 .DS_Store
+.tmp/
 
 # Agent runtime data (plans in .agent/plans stay tracked)
 .agent/.data/

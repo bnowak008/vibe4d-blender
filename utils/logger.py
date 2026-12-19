@@ -72,6 +72,16 @@ class AddonLogger:
 logger = AddonLogger()
 
 
+def get_logger(name: str = None):
+    """Return the shared AddonLogger instance.
+
+    The name argument is accepted for call-site compatibility, but logging is
+    centralized on the 'Kiln' logger so output formatting, truncation, and the
+    in-memory debug-console buffer (installed on 'Kiln'/'kiln'/root) all apply.
+    """
+    return logger
+
+
 def setup_kiln_logging():
     """Setup consistent logging for all kiln modules."""
 
