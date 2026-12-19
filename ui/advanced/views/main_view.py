@@ -3,18 +3,20 @@ Main view for the AI chat interface.
 """
 
 import logging
+import time
 import re
 from typing import Dict, Any
 
 import bpy
 
 from .base_view import BaseView
-from ..components import Label, TextInput, Button
+from ..components import TextInput
 from ..components.icon_button import IconButton
 from ..components.scrollview import ScrollView, ScrollDirection
-from ..components.send_button import SendButton
-from ..coordinates import CoordinateSystem
-from ..layout_manager import LayoutConfig, LayoutStrategy, LayoutConstraints, FlexDirection, JustifyContent, AlignItems
+from ..components.chat_controls import (
+    ChatButton, SubmitButton, brand, label, px, place,
+    PANEL, MUTED, TEXT, LINE, SURFACE, HOVER, ACCENT,
+)
 from ..theme import get_themed_style
 from ..types import Bounds
 from ..unified_styles import Styles
@@ -25,208 +27,432 @@ logger = logging.getLogger(__name__)
 class MainView(BaseView):
     """Main view for the AI chat interface."""
 
-    @property
-    def INPUT_AREA_HEIGHT(self):
-        return Styles.get_input_area_height()
+    mode = "Ask"
+    PLACEHOLDERS = {
+        "Ask": "Ask about your scene…",
+        "Plan": "What would you like to plan?",
+        "Agent": "Describe an edit to make…",
+    }
+    STARTERS = {
+        "Ask": (
+            ("Inspect my selection", "Describe the selected objects, their dimensions and modifiers."),
+            ("Explain the scene", "Summarize this scene and suggest one useful improvement."),
+            ("Help with lighting", "How could I light the active object for a product shot?"),
+        ),
+        "Plan": (
+            ("Plan a studio setup", "Plan a small product studio with soft lighting and a seamless backdrop."),
+            ("Prepare a model for export", "Make an export checklist for the selected objects."),
+            ("Design a turntable animation", "Plan a smooth turntable animation of the selection."),
+        ),
+        "Agent": (
+            ("Create a brass sphere", "Create a sphere at [3, 0, 1] with a brass material, metallic 1 and roughness 0.35."),
+            ("Double the height", "Double only the selected object's local Z scale."),
+            ("Light and frame my selection", "Add a soft area light and a 50 mm camera framing the selected meshes. Keep the render camera."),
+        ),
+    }
+    PERMISSIONS = {"Restricted": "Scene tools only",
+                   "Standard": "Review Python first",
+                   "Unrestricted": "Auto-run Python"}
+    review = None
+    continuation = None
+    reasoning_card = None
 
-    @property
-    def HEADER_HEIGHT(self):
-        return Styles.get_header_height()
-
-    @property
-    def VIEWPORT_MARGIN(self):
-        return Styles.get_viewport_margin()
-
-    @property
-    def VIEWPORT_PADDING_SMALL(self):
-        return Styles.get_viewport_padding_small()
-
-    @property
-    def CONTAINER_PADDING(self):
-        return Styles.get_container_padding()
-
-    @property
-    def BUTTON_MARGIN(self):
-        return Styles.get_button_margin()
-
-    @property
-    def MIN_BUTTON_MARGIN(self):
-        return Styles.get_min_button_margin()
-
-    @property
-    def HEADER_GAP(self):
-        return Styles.get_header_gap()
-
-    @property
-    def BUTTON_GAP(self):
-        return Styles.get_button_gap()
-
-    @property
-    def MESSAGE_GAP(self):
-        return Styles.get_message_gap()
-
-    @property
-    def MESSAGE_PADDING(self):
-        return Styles.get_message_padding()
-
-    @property
-    def MESSAGE_AREA_PADDING(self):
-        return Styles.get_message_area_padding()
-
-    @property
-    def HEADER_VERTICAL_MARGIN(self):
-        return Styles.get_header_vertical_margin()
-
-    @property
-    def DROPDOWN_WIDTH(self):
-        return Styles.get_dropdown_width()
-
-    @property
-    def DROPDOWN_HEIGHT(self):
-        return Styles.get_dropdown_height()
-
-    @property
-    def DROPDOWN_CORNER_RADIUS(self):
-        return Styles.get_dropdown_corner_radius()
-
-    @property
-    def DROPDOWN_PADDING_HORIZONTAL(self):
-        return Styles.get_dropdown_padding_horizontal()
-
-    @property
-    def DROPDOWN_PADDING_VERTICAL(self):
-        return Styles.get_dropdown_padding_vertical()
-
-    @property
-    def DROPDOWN_ICON_GAP(self):
-        return Styles.get_dropdown_icon_gap()
-
-    @property
-    def HEADER_PADDING_HORIZONTAL(self):
-        return Styles.get_header_padding_horizontal()
-
-    @property
-    def HEADER_PADDING_VERTICAL(self):
-        return Styles.get_header_padding_vertical()
-
-    @property
-    def HEADER_ICON_BUTTON_SIZE(self):
-        return Styles.get_header_icon_button_size()
-
-    @property
-    def HEADER_ICON_BUTTON_CORNER_RADIUS(self):
-        return Styles.get_header_icon_button_corner_radius()
-
-    @property
-    def HEADER_ICON_BUTTON_SPACING(self):
-        return Styles.get_header_icon_button_spacing()
-
-    @property
-    def HEADER_ICON_SIZE(self):
-        return Styles.get_header_icon_size()
-
-    @property
-    def SEND_BUTTON_SIZE(self):
-        return Styles.get_send_button_size()
-
-    @property
-    def SEND_BUTTON_CORNER_RADIUS(self):
-        return Styles.get_send_button_corner_radius()
-
-    @property
-    def SEND_BUTTON_ICON_SIZE(self):
-        return Styles.get_send_button_icon_size()
-
-    @property
-    def SEND_BUTTON_SPACING(self):
-        return Styles.get_send_button_spacing()
-
-    @property
-    def TEXT_INPUT_MARGIN(self):
-        return Styles.get_text_input_margin()
-
-    @property
-    def TEXT_INPUT_MAX_HEIGHT(self):
-        return Styles.get_text_input_max_height()
-
-    @property
-    def MIN_MESSAGE_HEIGHT(self):
-        return Styles.get_min_message_height()
-
-    @property
-    def SCROLLBAR_BUFFER(self):
-        return Styles.get_scrollbar_buffer()
-
-    @property
-    def BUTTON_CORNER_RADIUS(self):
-        return Styles.get_button_corner_radius()
-
-    @property
-    def TEXT_INPUT_CORNER_RADIUS(self):
-        return Styles.get_text_input_corner_radius()
-
-    @property
-    def TEXT_INPUT_PADDING(self):
-        return Styles.get_text_input_padding()
-
-    @property
-    def TEXT_INPUT_BORDER_WIDTH(self):
-        return Styles.get_text_input_border_width()
-
-    @property
-    def TEXT_INPUT_CONTENT_PADDING_LEFT(self):
-        return Styles.get_text_input_content_padding_left()
-
-    @property
-    def TEXT_INPUT_CONTENT_PADDING_RIGHT_OFFSET(self):
-        return Styles.get_text_input_content_padding_right_offset()
-
-    @property
-    def MESSAGE_BORDER_WIDTH(self):
-        return Styles.get_message_border_width()
-
-    @property
-    def MESSAGE_AREA_SPACING(self):
-        return CoordinateSystem.scale_int(20)
-
-    @property
-    def BUTTON_CONTAINER_HEIGHT(self):
-        return Styles.get_button_container_height()
-
-    @property
-    def BUTTON_CONTAINER_WIDTH_ESTIMATE(self):
-        return Styles.get_button_container_width_estimate()
-
-    def create_layout(self, viewport_width: int, viewport_height: int) -> Dict[str, Any]:
-        """Create the main UI layout with automated positioning."""
-
-        layouts = self._setup_layouts(viewport_width, viewport_height)
-
-        components = self._create_components()
-
-        self._setup_unfocus_handlers(components)
-
-        self._organize_components(layouts, components)
-
-        self.components = components
-        self.layouts = layouts
-
-        self._update_all_layouts(viewport_width, viewport_height, components)
-
-        self._load_existing_chat_history()
-
-        self._setup_text_input_change_handler()
-
-        return {
-            'layouts': layouts,
-            'components': components,
-            'all_components': self._get_all_components()
+    def create_layout(self, viewport_width, viewport_height):
+        self.menu_open = False
+        self.preference_error = ""
+        scroll = ScrollView(0, 0, 1, 1, reverse_y_coordinate=False)
+        scroll.style.background_color = (0, 0, 0, 0)
+        scroll.style.border_width = 0
+        scroll.scroll_direction = ScrollDirection.VERTICAL
+        field = TextInput(placeholder=self.PLACEHOLDERS[self.mode], multiline=True,
+                          auto_resize=False, corner_radius=px(8))
+        field.style = get_themed_style("input")
+        field.style.padding = px(8)
+        field.style.font_size = px(13)
+        field.style.background_color = field.style.focus_background_color = SURFACE
+        field.style.border_width = 0
+        field.style.text_color = TEXT
+        field.on_submit = self.callbacks.get("on_send")
+        self.components = c = {
+            "model_dropdown": ChatButton("", self._handle_model_button_click, "model"),
+            "add_button": ChatButton("+ New", self._handle_add_click),
+            "history_button": IconButton("history", on_click=self._handle_history_click),
+            "settings_button": IconButton("settings", on_click=self._handle_settings_click),
+            "close_button": ChatButton("", self._handle_close_click, "close"),
+            "message_scrollview": scroll,
+            "text_input": field,
+            "send_button": SubmitButton(on_click=field.on_submit),
+            "thinking": ChatButton("Thinking", self._toggle_thinking, "thinking"),
+            "permission": ChatButton("", self._toggle_permissions, "permission"),
+            "continue": ChatButton("Continue", self.resume_rounds, "primary"),
         }
+        c["continue"].visible = self.continuation is not None
+        for key, text, action in (
+            ("approve", "Run once", lambda: self._decide(True)),
+            ("decline", "Decline", lambda: self._decide(False)),
+            ("previous", "‹ Back", lambda: self._page(-1)),
+            ("next", "Next ›", lambda: self._page(1)),
+        ):
+            c[key] = ChatButton(text, action, "primary" if key == "approve" else "secondary")
+            c[key].visible = False
+        for key in ("history_button", "settings_button"):
+            c[key].style.background_color = PANEL
+            c[key].style.focus_background_color = HOVER
+            c[key].style.border_width = 0
+        for mode in self.STARTERS:
+            c[mode] = ChatButton(mode, lambda mode=mode: self._select_mode(mode))
+        for i in range(3):
+            c[f"starter_{i}"] = ChatButton("", lambda i=i: self._insert_prompt(i), "prompt")
+        for level, description in self.PERMISSIONS.items():
+            c[level] = ChatButton(level, lambda level=level: self._save_choice(level), "option")
+            c[level].description = description
+        self._select_mode(self.mode)
+        self._update_model_button_text()
+        self._setup_unfocus_handlers(c)
+        self.update_layout(viewport_width, viewport_height)
+        self._load_existing_chat_history()
+        self._restore_unsent_text_for_current_chat()
+        self._setup_text_input_change_handler()
+        self._sync_starters()
+        return {"layouts": {}, "components": c, "all_components": self._get_all_components()}
 
-    def update_layout(self, viewport_width: int, viewport_height: int):
-        """Update layout positions when viewport changes."""
-        if self.components:
-            self._update_all_layouts(viewport_width, viewport_height, self.components)
+    def _select_mode(self, mode):
+        if not self.components["send_button"].is_send_mode:
+            return
+        self.mode = mode
+        self._close_permissions()
+        for name in self.STARTERS:
+            self.components[name].active = name == mode
+        for i, (title, _) in enumerate(self.STARTERS[mode]):
+            self.components[f"starter_{i}"].set_text(title)
+        self.components["text_input"].placeholder = self.PLACEHOLDERS[mode]
+
+    def sync_controls(self):
+        c = self.components
+        if not c or "thinking" not in c:
+            return
+        idle = c["send_button"].is_send_mode and not self.review
+        c["permission"].visible = idle and self.mode == "Agent"
+        c["thinking"].visible = idle and getattr(self, "local_provider", False)
+        if not c["permission"].visible:
+            self.menu_open = False
+        c["permission"].active = self.menu_open
+        for level in self.PERMISSIONS:
+            c[level].visible = self.menu_open
+            c[level].active = level == getattr(self, "permission", None)
+
+    def _close_permissions(self):
+        self.menu_open = False
+        self.sync_controls()
+
+    def _toggle_permissions(self):
+        self.menu_open = not self.menu_open
+        self.sync_controls()
+
+    def _toggle_thinking(self):
+        self._save_choice()
+
+    def _save_choice(self, level=None):
+        from ....utils.storage import config_storage
+        if not self.components["send_button"].is_send_mode or self.review:
+            return
+        cfg = config_storage.load_provider_config()
+        if level is None:
+            if cfg["type"] != "openai_compat":
+                return
+            cfg["fast_response"] = not cfg["fast_response"]
+        elif level in self.PERMISSIONS and self.mode == "Agent":
+            cfg["agent_permission"] = level
+        else:
+            return
+        if cfg["type"] == "openrouter":
+            cfg["api_key"] = None
+        self.preference_error = "" if config_storage.save_provider_config(cfg) else "Save failed"
+        self.menu_open = False
+        self._update_model_button_text()
+
+    def _insert_prompt(self, index):
+        field = self.components["text_input"]
+        if field.get_text().strip():
+            return
+        prompt = self.STARTERS[self.mode][index][1]
+        field.set_text(prompt)
+        field.cursor_row, field.cursor_col = 0, len(prompt)
+        if field.ui_state:
+            field.ui_state.set_focus(field)
+        self._sync_starters()
+
+    def _sync_starters(self):
+        c = self.components
+        show = (not self.review and not c["message_scrollview"].children and not c["text_input"].get_text().strip()
+                and c["message_scrollview"].bounds.height >= px(235))
+        for i in range(3):
+            c[f"starter_{i}"].visible = show
+        return show
+
+    def update_layout(self, viewport_width, viewport_height):
+        if not self.components:
+            return
+        c = self.components
+        w, h = viewport_width, viewport_height
+        pad = px(16 if w >= px(315) else 10)
+        place(c["model_dropdown"], pad, h - px(88), w - 2 * pad, px(32))
+        right = w - pad
+        for name, width in (("close_button", 26), ("settings_button", 30),
+                            ("history_button", 30), ("add_button", 53)):
+            right -= px(width)
+            place(c[name], right, h - px(42), px(width), px(28))
+        compact = h < px(445)
+        field_y = px(54)
+        field_h = px(42 if compact else 64)
+        place(c["text_input"], pad + px(4), field_y, w - 2 * pad - px(8), field_h)
+        place(c["send_button"], w - pad - px(39), px(20), px(30), px(30))
+        place(c["continue"], w-pad-px(102), field_y+field_h+px(12), px(102), px(27))
+        row_y = field_y + field_h + px(11)
+        right = w - pad
+        place(c["permission"], right-px(109), row_y, px(109), px(27))
+        place(c["thinking"], right-px(217), row_y, px(102), px(27))
+        popup = min(w-2*pad, px(258))
+        for i, level in enumerate(self.PERMISSIONS):
+            place(c[level], right-popup, row_y+px(33+(2-i)*34), popup, px(34))
+        tab_width = min(px(56), (w - 2 * pad - px(55)) // len(self.STARTERS))
+        for i, name in enumerate(self.STARTERS):
+            place(c[name], pad + px(7) + i * tab_width, px(21), tab_width - px(2), px(28))
+        scroll = c["message_scrollview"]
+        old_width = scroll.bounds.width
+        bottom = field_y + field_h + px(42)
+        place(scroll, 0, bottom, w, h - bottom - px(103))
+        center = bottom + scroll.bounds.height // 2
+        width = min(px(338), w - 2 * pad)
+        for i in range(3):
+            place(c[f"starter_{i}"], (w - width) // 2, center - px(14 + i * 45), width, px(37))
+        if old_width != w:
+            self._reflow_messages(scroll)
+        scroll.update_layout()
+        self._sync_starters()
+
+    def _reflow_messages(self, scroll):
+        # New messages are appended at the bottom. Reflow from newest to oldest.
+        margin = px(20)
+        width = max(1, scroll.bounds.width - margin * 2 - scroll.scrollbar_width)
+        y = 0
+        previous = None
+        for child in scroll.children:
+            if hasattr(child, "auto_resize_to_content"):
+                child.auto_resize_to_content(width)
+            assistant = child.style.border_width == 0
+            if previous is not None:
+                y += (Styles.get_same_role_message_gap() if assistant == previous
+                      else Styles.get_different_role_message_gap())
+            x = margin if assistant else scroll.bounds.width - margin - child.bounds.width
+            child.set_position(x, y)
+            y += child.bounds.height
+            previous = assistant
+        scroll._update_content_bounds()
+
+    def draw_panel(self, renderer, width, height, manager):
+        c = self.components
+        if self.review:
+            self._draw_review(renderer, width, height)
+            return
+        model = c["model_dropdown"].bounds
+        pad = model.x
+        brand(renderer, pad + px(10), height - px(28))
+        if c["add_button"].bounds.x > pad + px(70):
+            label(renderer, "Kiln", pad + px(29), height - px(28), 18)
+        renderer.draw_rect(Bounds(0, model.y - px(12), width, 1), LINE)
+        field = c["text_input"]
+        frame = Bounds(pad, px(12), width - 2 * pad, field.bounds.y + field.bounds.height - px(8))
+        renderer.draw_rounded_rect(frame, SURFACE, px(12))
+        renderer.draw_rounded_rect_outline(frame, ACCENT if field.focused else LINE, 1, px(12))
+        selected = bpy.context.selected_objects
+        summary = "Nothing selected"
+        if selected:
+            summary = selected[0].name if len(selected) == 1 else f"{len(selected)} selected"
+        cy = frame.y + frame.height + px(18)
+        if self.continuation:
+            label(renderer, f"Paused · {self.continuation[0]} rounds", pad, cy, 11, ACCENT, frame.width-px(108))
+        elif manager._is_generating:
+            now = time.monotonic()
+            elapsed = int(now - manager.generation_started)
+            idle = int(now - manager.last_stream_activity)
+            phase = manager.stream_phase
+            state = {
+                "preparing": "Preparing request",
+                "connecting": "Contacting server",
+                "connected": "Server connected",
+                "reasoning": "Model reasoning",
+                "tool": "Preparing tool call",
+                "text": "Responding",
+            }.get(phase, "Waiting for model")
+            if manager._active_tool_components:
+                state = f"Running step {len(manager._conversation_tracking['tool_responses']) + 1}"
+            elif idle >= 10 and phase != "connecting":
+                state = f"No data for {idle}s"
+            label(renderer, f"{state}  ·  {elapsed}s", pad, cy, 11, ACCENT, frame.width - px(75))
+            label(renderer, "Esc to stop", width - pad - px(61), cy, 11, MUTED)
+        else:
+            editable = self.mode == "Agent"
+            if not editable:
+                label(renderer, "Read only", width-pad-px(60), cy, 11, MUTED)
+            right = width - pad - px(115 if editable else 69)
+            if c["thinking"].visible:
+                c["thinking"].set_position(right-px(102), c["thinking"].bounds.y)
+                right -= px(108)
+            if right-pad > px(40):
+                label(renderer, self.preference_error or summary, pad, cy, 11,
+                      ACCENT if self.preference_error else MUTED, right-pad)
+        if self._sync_starters():
+            y = c["starter_0"].bounds.y + px(37)
+            title = {"Ask": "Explore your scene", "Plan": "Plan your next steps",
+                     "Agent": "Edit your scene"}[self.mode]
+            label(renderer, title, width // 2, y + px(60), 21, TEXT, frame.width, True)
+            label(renderer, "Pick a prompt to edit before sending.", width // 2,
+                  y + px(31), 12, MUTED, frame.width, True)
+
+    def pause_rounds(self, rounds, resume):
+        self.end_reasoning()
+        self.continuation = (rounds, resume)
+        self.components["continue"].visible = True
+        self._redraw_review()
+
+    def resume_rounds(self):
+        if self.continuation:
+            _, resume = self.continuation
+            self.clear_pause()
+            resume()
+
+    def clear_pause(self):
+        self.continuation = None
+        if "continue" in self.components:
+            self.components["continue"].visible = False
+
+    def receive_reasoning(self, chunk):
+        from ..components.chat_detail import ChatDetail
+        scroll = self.get_message_scrollview()
+        if not scroll:
+            return
+        card = self.reasoning_card
+        if card is None or card not in scroll.children:
+            card = self.reasoning_card = ChatDetail(scroll, "Model reasoning", live=True)
+            card.append(chunk)
+            # The pending reply occupies the bottom row.
+            scroll.children.insert(1 if scroll.children else 0, card)
+            self._reflow_messages(scroll)
+            self._last_reasoning_layout = time.monotonic()
+        else:
+            card.append(chunk)
+            if time.monotonic() - self._last_reasoning_layout >= 0.15:
+                card.refresh()
+                self._last_reasoning_layout = time.monotonic()
+
+    def end_reasoning(self):
+        card, self.reasoning_card = self.reasoning_card, None
+        if card and card in card.scroll.children:
+            card.live = False
+            card.refresh()
+
+    def show_failure(self, result, replace=None):
+        from ..components.chat_detail import ChatDetail
+        data = result.get("data")
+        reason = data.get("result") if isinstance(data, dict) else data
+        if result.get("success") or result.get("skipped") or not isinstance(reason, str) or not reason.strip():
+            return False
+        scroll = self.get_message_scrollview()
+        if not scroll:
+            return False
+        name = result.get("tool", "Tool").replace("_", " ").capitalize()
+        card = ChatDetail(scroll, f"{name} failed", reason.strip())
+        if replace in scroll.children:
+            scroll.children[scroll.children.index(replace)] = card
+            replace.cleanup()
+        else:
+            scroll.children.insert(0, card)
+        self._reflow_messages(scroll)
+        return True
+
+    def show_review(self, title, content, decide):
+        if not self.components or self.review:
+            raise ValueError("Open Kiln chat to review this action.")
+        self.review = (title, content, decide)
+        self._review_page = 0
+        self._review_size = None
+        self._pages = 1
+        self._prior_visibility = {k: c.visible for k, c in self.components.items()}
+        field = self.components["text_input"]
+        if field.ui_state:
+            field.ui_state.set_focus(None)
+        for key, component in self.components.items():
+            component.visible = key in ("approve", "decline")
+        self.components["approve"].set_text("Run once" if title == "Review Python" else "Cancel render")
+        self._redraw_review()
+
+    def _redraw_review(self):
+        for window in bpy.context.window_manager.windows:
+            for area in window.screen.areas:
+                if area.type == "VIEW_3D":
+                    area.tag_redraw()
+
+    def close_review(self):
+        if self.review:
+            self.review = None
+            self._review_lines = []
+            for key, visible in self._prior_visibility.items():
+                self.components[key].visible = visible
+            self._redraw_review()
+
+    def _decide(self, approved):
+        if self.review:
+            decide = self.review[2]
+            self.close_review()
+            decide(approved)
+
+    def _page(self, delta):
+        if self.review:
+            self._review_page = max(0, min(self._review_page + delta, self._pages - 1))
+            self._redraw_review()
+
+    def _draw_review(self, renderer, width, height):
+        from ..components.chat_controls import fit, ERROR
+        title, content, _ = self.review
+        x = px(16)
+        w = width - 2*x
+        label(renderer, title, x, height-px(30), 17)
+        warning = ("Python can change files and your scene." if title == "Review Python"
+                   else "This will stop a render job.")
+        label(renderer, warning, x, height-px(60), 11, ERROR, w)
+        label(renderer, "Decline stops all remaining steps.", x, height-px(80), 11, MUTED, w)
+        renderer.draw_rounded_rect(Bounds(x, px(104), w, max(1, height-px(202))), SURFACE, px(8))
+        rows = max(1, (height-px(218)) // px(18))
+        if self._review_size != (w, rows):
+            self._review_lines = []
+            for line in content.split("\n"):
+                # Reveal control characters and preserve source indentation.
+                line = "".join(ch if ch.isprintable() else ascii(ch)[1:-1] for ch in line)
+                if not line:
+                    self._review_lines.append("")
+                offset = 0
+                while offset < len(line):
+                    sample = line[offset:offset + 256]
+                    part = fit(sample, w-px(20), px(12))
+                    count = len(sample) if part == sample else max(1, len(part)-1)
+                    self._review_lines.append(sample[:count])
+                    offset += count
+            self._pages = max(1, (len(self._review_lines)+rows-1)//rows)
+            self._review_size = (w, rows)
+            self._review_page = 0
+        start = self._review_page * rows
+        for i, line in enumerate(self._review_lines[start:start+rows]):
+            label(renderer, line, x+px(10), height-px(117)-i*px(18), 12)
+        c = self.components
+        c["previous"].visible = self._review_page > 0
+        c["next"].visible = self._review_page < self._pages-1
+        place(c["previous"], x, px(66), px(66), px(28))
+        place(c["next"], width-x-px(66), px(66), px(66), px(28))
+        label(renderer, f"{self._review_page+1} / {self._pages}", width//2, px(80), 11, MUTED, center=True)
+        half = (w-px(8))//2
+        place(c["decline"], x, px(16), half, px(36))
+        place(c["approve"], width-x-half, px(16), half, px(36))
 
     def get_focused_component(self):
         """Get the component that should be focused by default."""
@@ -249,448 +475,20 @@ class MainView(BaseView):
         """Get the message scrollview component."""
         return self.components.get('message_scrollview')
 
-    def _setup_layouts(self, viewport_width: int, viewport_height: int) -> Dict[str, str]:
-        """Set up layout containers."""
-        layouts = {}
-
-        main_layout = self._create_layout_container(
-            "main",
-            LayoutConfig(
-                strategy=LayoutStrategy.ABSOLUTE,
-                padding_top=0,
-                padding_right=0,
-                padding_bottom=0,
-                padding_left=0
-            )
-        )
-        layouts['main'] = main_layout
-
-        header_layout = self._create_layout_container(
-            "header",
-            LayoutConfig(
-                strategy=LayoutStrategy.FLEX_HORIZONTAL,
-                direction=FlexDirection.ROW,
-                justify_content=JustifyContent.SPACE_BETWEEN,
-                align_items=AlignItems.CENTER,
-                gap=self.HEADER_GAP,
-                padding_top=0,
-                padding_right=0,
-                padding_bottom=0,
-                padding_left=0
-            )
-        )
-        layouts['header'] = header_layout
-
-        buttons_layout = self._create_layout_container(
-            "header_buttons",
-            LayoutConfig(
-                strategy=LayoutStrategy.FLEX_HORIZONTAL,
-                direction=FlexDirection.ROW,
-                justify_content=JustifyContent.END,
-                align_items=AlignItems.CENTER,
-                gap=self.BUTTON_GAP,
-                padding_top=0,
-                padding_right=0,
-                padding_bottom=0,
-                padding_left=0
-            )
-        )
-        layouts['header_buttons'] = buttons_layout
-
-        message_layout = self._create_layout_container(
-            "message_area",
-            LayoutConfig(
-                strategy=LayoutStrategy.ABSOLUTE,
-                padding_top=0,
-                padding_right=0,
-                padding_bottom=0,
-                padding_left=0
-            )
-        )
-        layouts['message_area'] = message_layout
-
-        input_layout = self._create_layout_container(
-            "input_area",
-            LayoutConfig(
-                strategy=LayoutStrategy.ABSOLUTE,
-                padding_top=0,
-                padding_right=0,
-                padding_bottom=0,
-                padding_left=0
-            )
-        )
-        layouts['input_area'] = input_layout
-
-        return layouts
-
-    def _create_components(self) -> Dict[str, Any]:
-        """Create all UI components."""
-        components = {}
-
-        send_button_size = self.SEND_BUTTON_SIZE
-        send_button_corner_radius = self.SEND_BUTTON_CORNER_RADIUS
-        send_button_spacing = self.SEND_BUTTON_SPACING
-
-        current_model_id = getattr(bpy.context.scene, 'kiln_model', 'openai/gpt-4o')
-        
-        model_button = Button(
-            current_model_id,
-            0, 0, self.DROPDOWN_WIDTH, self.DROPDOWN_HEIGHT,
-            corner_radius=Styles.get_dropdown_corner_radius(),
-            on_click=self._handle_model_button_click
-        )
-        model_button.text_align = "left"
-        model_button.style.padding = Styles.get_dropdown_padding_horizontal()
-
-        components['model_dropdown'] = model_button
-
-        button_size = self.HEADER_ICON_BUTTON_SIZE
-        button_corner_radius = self.HEADER_ICON_BUTTON_CORNER_RADIUS
-
-        add_button = IconButton("new", 0, 0, button_size, button_size,
-                                corner_radius=button_corner_radius, on_click=self._handle_add_click)
-        history_button = IconButton("history", 0, 0, button_size, button_size,
-                                    corner_radius=button_corner_radius, on_click=self._handle_history_click)
-        settings_button = IconButton("settings", 0, 0, button_size, button_size,
-                                     corner_radius=button_corner_radius, on_click=self._handle_settings_click)
-        close_button = IconButton("stop", 0, 0, button_size, button_size,
-                                  corner_radius=button_corner_radius, on_click=self._handle_close_click)
-
-        components['add_button'] = add_button
-        components['history_button'] = history_button
-        components['settings_button'] = settings_button
-        components['close_button'] = close_button
-
-        message_scrollview = ScrollView(0, 0, 600, 400, reverse_y_coordinate=False)
-
-        message_scrollview.style = get_themed_style("input")
-        message_scrollview.style.background_color = (0, 0, 0, 0)
-        message_scrollview.style.border_color = (0, 0, 0, 0)
-        message_scrollview.style.border_width = 0
-
-        message_scrollview.scroll_direction = ScrollDirection.VERTICAL
-        message_scrollview.show_scrollbars = True
-        components['message_scrollview'] = message_scrollview
-
-        text_input_content_padding_right_offset = self.TEXT_INPUT_CONTENT_PADDING_RIGHT_OFFSET
-        text_input_content_padding_left = self.TEXT_INPUT_CONTENT_PADDING_LEFT
-        text_input_max_height = self.TEXT_INPUT_MAX_HEIGHT
-        text_input_corner_radius = self.TEXT_INPUT_CORNER_RADIUS
-        text_input_padding = self.TEXT_INPUT_PADDING
-        text_input_border_width = self.TEXT_INPUT_BORDER_WIDTH
-
-        text_input = TextInput(
-            placeholder="What would you like me to do?",
-            multiline=True,
-            min_height=20,
-            max_height=text_input_max_height,
-            corner_radius=text_input_corner_radius,
-            content_padding_right=send_button_size + (send_button_spacing * 2),
-            content_padding_left=text_input_content_padding_left
-        )
-        text_input.style = get_themed_style("input")
-        text_input.style.padding = text_input_padding
-        text_input.style.border_width = text_input_border_width
-
-        text_input.on_submit = self.callbacks.get('on_send')
-        components['text_input'] = text_input
-
-        send_button = SendButton("", 0, 0, send_button_size, send_button_size,
-                                 corner_radius=send_button_corner_radius, on_click=self.callbacks.get('on_send'))
-        components['send_button'] = send_button
-
-        return components
-
-    def _calculate_send_button_size(self) -> int:
-        """Calculate the send button size based on text input single-line height."""
-
-        temp_text_input = TextInput(multiline=False, height=CoordinateSystem.scale_int(33))
-        temp_text_input.style = get_themed_style("input")
-        temp_text_input.style.padding = self.TEXT_INPUT_PADDING
-        temp_text_input.style.border_width = self.TEXT_INPUT_BORDER_WIDTH
-
-        LINE_HEIGHT_MULTIPLIER = 1.21
-
-        line_height = int(temp_text_input.style.font_size * LINE_HEIGHT_MULTIPLIER)
-
-        total_padding_vertical = (temp_text_input.style.padding * 2) + (temp_text_input.style.border_width * 2)
-
-        single_line_height = line_height + total_padding_vertical
-
-        send_button_size = max(CoordinateSystem.scale_int(11), int(single_line_height))
-
-        if send_button_size % 2 != 0:
-            send_button_size += 1
-
-        return send_button_size
-
-    def _organize_components(self, layouts: Dict[str, str], components: Dict[str, Any]):
-        """Organize components into their respective layouts."""
-
-        self.layout_manager.add_component(layouts['header'], components['model_dropdown'])
-
-        self.layout_manager.add_component(layouts['header_buttons'], components['add_button'])
-        self.layout_manager.add_component(layouts['header_buttons'], components['history_button'])
-        self.layout_manager.add_component(layouts['header_buttons'], components['settings_button'])
-        self.layout_manager.add_component(layouts['header_buttons'], components['close_button'])
-
-        self.layout_manager.add_component(
-            layouts['message_area'],
-            components['message_scrollview'],
-            LayoutConstraints(
-                left=0,
-                right=0,
-                top=0,
-                bottom=0
-            )
-        )
-
-        self.layout_manager.add_component(
-            layouts['input_area'],
-            components['text_input'],
-            LayoutConstraints(
-                left=0,
-                right=0,
-                bottom=0,
-                top=0
-            )
-        )
-
-        send_button = components['send_button']
-        send_button_spacing = self.SEND_BUTTON_SPACING
-
-        self.layout_manager.add_component(
-            layouts['input_area'],
-            send_button,
-            LayoutConstraints(
-                right=send_button_spacing,
-                bottom=send_button_spacing + CoordinateSystem.scale_int(2)
-            )
-        )
-
-    def _update_all_layouts(self, viewport_width: int, viewport_height: int, components: Dict[str, Any]):
-        """Update all layout positions."""
-
-        message_scrollview = components.get('message_scrollview')
-        old_scrollview_width = message_scrollview.bounds.width if message_scrollview else 0
-
-        buttons_container_bounds = Bounds(0, 0, self.BUTTON_CONTAINER_WIDTH_ESTIMATE, self.BUTTON_CONTAINER_HEIGHT)
-        self.layout_manager.update_layout(self.layouts['header_buttons'], buttons_container_bounds)
-
-        buttons_components = self.layout_manager.containers[self.layouts['header_buttons']]
-        if buttons_components:
-            button_gap = self.BUTTON_GAP
-            total_width = sum(comp.bounds.width for comp in buttons_components) + (
-                        len(buttons_components) - 1) * button_gap
-
-            buttons_container_bounds = Bounds(0, 0, total_width, self.BUTTON_CONTAINER_HEIGHT)
-            self.layout_manager.update_layout(self.layouts['header_buttons'], buttons_container_bounds)
-
-        main_bounds = Bounds(0, 0, viewport_width, viewport_height)
-        self.layout_manager.update_layout(self.layouts['main'], main_bounds)
-
-        viewport_margin = self.VIEWPORT_MARGIN
-        header_height = self.HEADER_HEIGHT
-        header_y = viewport_height - header_height - viewport_margin
-
-        header_bounds = Bounds(
-            viewport_margin,
-            header_y,
-            viewport_width - (viewport_margin * 2),
-            header_height
-        )
-
-        header_padding_horizontal = self.HEADER_PADDING_HORIZONTAL
-        header_padding_vertical = self.HEADER_PADDING_VERTICAL
-
-        content_x = header_bounds.x + header_padding_horizontal
-        content_y = header_bounds.y + header_padding_vertical
-        content_width = header_bounds.width - (header_padding_horizontal * 2)
-        content_height = header_bounds.height - (header_padding_vertical * 2)
-
-        dropdown = components.get('model_dropdown')
-        if dropdown:
-            dropdown.set_position(content_x, content_y)
-
-        if buttons_components:
-            buttons_start_x = content_x + content_width - total_width
-            current_x = buttons_start_x
-            for comp in buttons_components:
-                comp.set_position(current_x, content_y)
-                current_x += comp.bounds.width + button_gap
-
-        input_area_height = self.INPUT_AREA_HEIGHT
-        text_input_margin = self.TEXT_INPUT_MARGIN
-        input_bounds = Bounds(
-            viewport_margin + text_input_margin,
-            viewport_margin + text_input_margin,
-            viewport_width - (viewport_margin * 2) - (text_input_margin * 2),
-            input_area_height
-        )
-        self.layout_manager.update_layout(self.layouts['input_area'], input_bounds)
-
-        message_area_spacing = self.MESSAGE_AREA_SPACING
-        message_y = input_bounds.y + input_bounds.height + message_area_spacing
-
-        header_vertical_margin = self.HEADER_VERTICAL_MARGIN
-        min_message_height = self.MIN_MESSAGE_HEIGHT
-        message_height = header_bounds.y - message_y - header_vertical_margin
-
-        message_bounds = Bounds(
-            0,
-            message_y,
-            viewport_width,
-            max(min_message_height, message_height)
-        )
-
-        self.layout_manager.update_layout(self.layouts['message_area'], message_bounds)
-
-        if message_scrollview:
-            new_scrollview_width = message_scrollview.bounds.width
-            new_scrollview_height = message_scrollview.bounds.height
-
-            is_empty_state = (len(message_scrollview.children) == 1 and
-                              hasattr(message_scrollview.children[0], 'get_text') and
-                              message_scrollview.children[0].get_text() == "Ready when you are.")
-
-            if is_empty_state:
-
-                self._update_empty_chat_message_position(message_scrollview)
-            elif old_scrollview_width != new_scrollview_width and message_scrollview.children:
-
-                message_padding = self.MESSAGE_PADDING
-
-                max_width = new_scrollview_width - (message_padding * 2)
-                if message_scrollview.show_scrollbars:
-                    from ..components.scrollview import ScrollDirection
-                    if (message_scrollview.scroll_direction in [ScrollDirection.VERTICAL, ScrollDirection.BOTH] and
-                            message_scrollview.max_scroll_y > 0):
-                        max_width -= message_scrollview.scrollbar_width
-
-                for child in message_scrollview.children:
-                    if hasattr(child, 'auto_resize_to_content'):
-                        child.auto_resize_to_content(max_width)
-
-                message_padding = self.MESSAGE_PADDING
-
-                current_y = 0
-
-                for i in range(len(message_scrollview.children)):
-                    child = message_scrollview.children[i]
-
-                    is_ai_message = (hasattr(child, 'style') and
-                                     getattr(child.style, 'border_width', 0) == 0)
-
-                    if is_ai_message:
-
-                        message_x = message_padding
-                    else:
-
-                        message_x = new_scrollview_width - child.bounds.width - message_padding
-
-                    if i == 0:
-
-                        message_y = 0
-                        current_y = child.bounds.height
-                    else:
-
-                        message_y = current_y
-
-                    child.set_position(message_x, message_y)
-
-                    if i < len(message_scrollview.children) - 1:
-
-                        next_child = message_scrollview.children[i + 1]
-
-                        current_is_ai = is_ai_message
-                        next_is_ai = (hasattr(next_child, 'style') and
-                                      getattr(next_child.style, 'border_width', 0) == 0)
-
-                        if current_is_ai == next_is_ai:
-
-                            message_gap = Styles.get_same_role_message_gap()
-                        else:
-
-                            message_gap = Styles.get_different_role_message_gap()
-
-                        if i > 0:
-                            current_y += child.bounds.height + message_gap
-                    else:
-
-                        if i > 0:
-                            current_y += child.bounds.height
-
-                message_scrollview._update_content_bounds()
-
-                if hasattr(message_scrollview, 'invalidate'):
-                    message_scrollview.invalidate()
-
-                try:
-                    import bpy
-                    if hasattr(bpy.context, 'area') and bpy.context.area:
-                        bpy.context.area.tag_redraw()
-                except:
-                    pass
-
-            for child in message_scrollview.children:
-                if hasattr(child, 'update_layout'):
-                    child.update_layout()
-
-                if hasattr(child, 'invalidate'):
-                    child.invalidate()
-
     def _handle_add_click(self):
-        """Handle add button click - start a new chat session."""
-        logger.info("Add button clicked - starting new chat session")
-
-        if self.callbacks.get('on_stop_generation'):
-            self.callbacks['on_stop_generation']()
-            logger.info("Stopped ongoing generation via callback")
-
-        if 'message_scrollview' in self.components:
-            message_scrollview = self.components['message_scrollview']
-            message_scrollview.children.clear()
-            message_scrollview._update_content_bounds()
-
-            self._show_empty_chat_message(message_scrollview)
-            logger.info("Cleared message scrollview UI and showed empty state")
-
-        try:
-            import bpy
-            context = bpy.context
-
-            from ....utils.history_manager import history_manager
-            new_chat_id = history_manager.create_new_chat(context)
-            
-            current_chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
-            current_text_input = getattr(context.scene, 'kiln_current_text_input', '')
-            logger.info(f"✓ New chat created: chat_id='{new_chat_id}', scene_chat_id='{current_chat_id}', text_input_cleared={len(current_text_input) == 0}")
-
-        except Exception as e:
-            logger.error(f"Failed to start new chat: {str(e)}")
-
-        if self.callbacks.get('on_add'):
-            self.callbacks['on_add']()
-
-        logger.info("Ready for new chat session")
+        if self.callbacks.get("on_add"):
+            self.callbacks["on_add"]()
+        scroll = self.get_message_scrollview()
+        if scroll and not scroll.children:
+            self._show_empty_chat_message(scroll)
 
     def _handle_history_click(self):
-        """Handle history button click - switch to history view."""
-        if self.callbacks.get('on_view_change'):
-            from ..ui_factory import ViewState
-            self.callbacks['on_view_change'](ViewState.HISTORY)
-
-        if self.callbacks.get('on_history'):
-            self.callbacks['on_history']()
+        if self.callbacks.get("on_history"):
+            self.callbacks["on_history"]()
 
     def _handle_settings_click(self):
-        """Handle settings button click - switch to settings view."""
-        if self.callbacks.get('on_view_change'):
-            from ..ui_factory import ViewState
-            self.callbacks['on_view_change'](ViewState.SETTINGS)
-
-        if self.callbacks.get('on_settings'):
-            self.callbacks['on_settings']()
+        if self.callbacks.get("on_settings"):
+            self.callbacks["on_settings"]()
 
     def _handle_close_click(self):
         """Handle close button click - close the overlay."""
@@ -768,6 +566,61 @@ class MainView(BaseView):
 
             message_scrollview.handle_event = scrollview_handle_event
 
+    @staticmethod
+    def tool_detail(result):
+        """Render the same Blender observations in live and restored chats."""
+        def short(value):
+            return " ".join(str(value).replace("[", "(").replace("]", ")").split())[:72]
+
+        name = short(result.get("tool", "Tool")).replace("_", " ").capitalize()
+        data = result.get("data")
+        if result.get("skipped"):
+            return f"[❌ {name} skipped]"
+        if not result.get("success"):
+            reason = data.get("result") if isinstance(data, dict) else data
+            if isinstance(reason, str) and reason.strip():
+                return f"[❌ {name} · {short(reason.strip().splitlines()[0])}]"
+        if result.get("tool")=="update_plan" and result.get("success") and isinstance(data,dict):
+            done = data["completed"]
+            steps = data["steps"]
+            rows = [f"**Project plan   {done}/{len(steps)}**"]
+            for i,step in enumerate(steps):
+                mark = "✓" if i<done else "→" if i==done else "○"
+                rows.append(f"{mark}  {short(step)}")
+            return "\n\n".join(rows)
+        if result.get("tool") == "request_python" and isinstance(data, dict) and data.get("reason"):
+            return f"[✓ Python requested · {short(data['reason'])}]"
+        if result.get("success") and isinstance(data, dict) and "object" in data:
+            obj = short(data["object"])
+            if result.get("tool")=="review_mesh":
+                issue = " · outside frame" if data.get("bounds_in_frame") is False else ""
+                return f"[✓ {obj} · {data['faces']} faces{issue}]"
+            if result.get("tool")=="modify_mesh":
+                return f"[✓ {obj} · {data['action']} · {data['faces']} faces]"
+            if result.get("tool")=="create_curve":
+                return f"[✓ {obj} · editable curve]"
+            if result.get("tool") == "create_vessel":
+                return f"[✓ {obj} · hollow glass]"
+            if result.get("tool") == "add_label":
+                return f"[✓ {short(data['parent'])} · {short(data['text'])}]"
+            if result.get("tool") == "set_material":
+                return f"[✓ Applied {short(data['material'])}]"
+            if result.get("tool") in ("create_primitive", "create_lathe"):
+                return f"[✓ Created {obj} · {data['vertices']} vertices]"
+            if result.get("tool") == "add_area_light":
+                return f"[✓ {obj} · {data['power']:g} W]"
+            if result.get("tool") in ("add_camera","frame_camera"):
+                if data.get("selection_bounds_in_frame") is False:
+                    return f"[❌ {obj} · check framing]"
+                active = " · active" if data["active"] else ""
+                return f"[✓ {obj} · {data['lens_mm']:g} mm{active}]"
+        if result.get("tool") == "edit_selected" and isinstance(data, dict) and data.get("verified"):
+            for key in ("scale", "location", "color"):
+                if key in data:
+                    values = ", ".join(f"{v:.5g}" for v in data[key])
+                    return f"[✓ {short(data['object'])} · {key} ({values})]"
+        return None
+
     def _convert_tool_message_to_block_format(self, content: str) -> str:
         """Convert a simplified tool response message back to block format for proper rendering."""
         try:
@@ -781,7 +634,12 @@ class MainView(BaseView):
                 import json
                 parsed_json = json.loads(content)
                 if isinstance(parsed_json, dict):
-
+                    if "success" in parsed_json:
+                        detail = self.tool_detail(parsed_json)
+                        if detail:
+                            return detail
+                        name = parsed_json.get("tool", "Tool").replace("_", " ").capitalize()
+                        return f"[✓ {name}]" if parsed_json["success"] else f"[❌ {name} failed]"
                     status = parsed_json.get('status', '')
                     result = parsed_json.get('result', '')
 
@@ -1073,7 +931,6 @@ class MainView(BaseView):
                     f"📋 No messages found for chat {current_chat_id} in scene {context.scene.name} - showing empty chat")
                 self._show_empty_chat_message(message_scrollview)
 
-                self._restore_unsent_text_for_current_chat()
                 return
 
             non_system_messages = [msg for msg in openai_messages if msg.get('role') != 'system']
@@ -1113,7 +970,8 @@ class MainView(BaseView):
                                                 break
 
                             if assistant_content or tool_calls:
-                                self._add_message_to_ui(factory, current_msg, is_ai_response=True)
+                                if assistant_content:
+                                    self._add_message_to_ui(factory, current_msg, is_ai_response=True)
                                 i += 1
 
                                 for tool_response in tool_responses:
@@ -1142,13 +1000,11 @@ class MainView(BaseView):
                             i += 1
                             continue
 
-                    self._restore_unsent_text_for_current_chat()
                     return
 
             logger.warning("Factory not available, using fallback method")
             self._load_messages_fallback(non_system_messages, message_scrollview)
 
-            self._restore_unsent_text_for_current_chat()
 
         except Exception as e:
             logger.error(f"Failed to load existing chat history: {str(e)}")
@@ -1173,6 +1029,11 @@ class MainView(BaseView):
             current_chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
             if current_chat_id:
                 history_manager.restore_unsent_text(context, current_chat_id)
+                draft = history_manager.get_current_text_input(context)
+                field = self.components["text_input"]
+                field.set_text(draft)
+                lines = draft.split("\n")
+                field.cursor_row, field.cursor_col = len(lines) - 1, len(lines[-1])
                 logger.debug(f"Restored unsent text for current chat: {current_chat_id}")
         except Exception as e:
             logger.debug(f"Could not restore unsent text for current chat: {e}")
@@ -1203,9 +1064,9 @@ class MainView(BaseView):
             import bpy
             context = bpy.context
             from ....utils.history_manager import history_manager
-            current_chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
-            if current_chat_id:
-                history_manager.save_unsent_text(context, current_chat_id, text)
+            current_chat_id = history_manager.get_current_chat_id(context)
+            history_manager.save_unsent_text(context, current_chat_id, text)
+            self._sync_starters()
         except Exception as e:
             logger.debug(f"Could not save unsent text on change: {e}")
 
@@ -1262,64 +1123,10 @@ class MainView(BaseView):
             logger.error(f"Failed to convert multimodal content: {str(e)}")
             return str(content_list)
 
-    def _show_empty_chat_message(self, message_scrollview: ScrollView):
-        """Show the 'Ready when you are.' message for empty chat state."""
-        try:
-
-            label_height = 30
-
-            message_padding = self.MESSAGE_PADDING
-            label_width = message_scrollview.bounds.width - (message_padding * 2)
-            label_x = (message_scrollview.bounds.width - label_width) // 2
-
-            label_y = (message_scrollview.bounds.height - label_height) // 2
-
-            empty_state_label = Label("Ready when you are.", label_x, label_y, label_width, label_height)
-            empty_state_label.style = get_themed_style("text")
-            empty_state_label.style.text_color = (0.6, 0.6, 0.6, 1.0)
-            empty_state_label.set_text_align("center")
-
-            message_scrollview.add_child(empty_state_label)
-
-            message_scrollview.show_scrollbars = False
-            message_scrollview.max_scroll_x = 0
-            message_scrollview.max_scroll_y = 0
-            message_scrollview.scroll_x = 0
-            message_scrollview.scroll_y = 0
-
-        except Exception as e:
-            logger.error(f"❌ Failed to show empty chat message: {str(e)}")
-            import traceback
-            logger.error(traceback.format_exc())
-
-    def _update_empty_chat_message_position(self, message_scrollview: ScrollView):
-        """Update the position of the empty chat message to keep it centered."""
-        try:
-            if not message_scrollview.children:
-                return
-
-            empty_state_label = message_scrollview.children[0]
-
-            if not (hasattr(empty_state_label, 'get_text') and
-                    empty_state_label.get_text() == "Ready when you are."):
-                return
-
-            label_height = 30
-
-            message_padding = self.MESSAGE_PADDING
-            label_width = message_scrollview.bounds.width - (message_padding * 2)
-            label_x = (message_scrollview.bounds.width - label_width) // 2
-            label_y = (message_scrollview.bounds.height - label_height) // 2
-
-            empty_state_label.set_position(label_x, label_y)
-            empty_state_label.set_size(label_width, label_height)
-
-            message_scrollview._update_content_bounds()
-
-        except Exception as e:
-            logger.error(f"❌ Failed to update empty chat message position: {str(e)}")
-            import traceback
-            logger.error(traceback.format_exc())
+    def _show_empty_chat_message(self, message_scrollview):
+        message_scrollview.show_scrollbars = False
+        message_scrollview.scroll_x = message_scrollview.scroll_y = 0
+        self._sync_starters()
 
     def _add_message_to_ui(self, factory, message, is_ai_response=False, is_tool_message=False):
         """Add a single message to the UI using the factory methods."""
@@ -1354,11 +1161,17 @@ class MainView(BaseView):
                 )
             elif is_tool_message:
 
+                import json
+                try:
+                    result = json.loads(content)
+                    if isinstance(result, dict) and result.get("success") is False and self.show_failure(result):
+                        return
+                except (ValueError, TypeError):
+                    pass
                 block_content = self._convert_tool_message_to_block_format(content)
                 factory.add_markdown_message_to_scrollview(
                     self.components, block_content, is_ai_response=True
                 )
-                logger.debug(f"🔧 Added tool message: '{content}' -> '{block_content}'")
             elif is_ai_response:
 
                 factory.add_markdown_message_to_scrollview(
@@ -1395,14 +1208,20 @@ class MainView(BaseView):
             return str(message)
 
     def _handle_model_button_click(self):
-        """Open native Blender model selector popup."""
-        try:
-            bpy.ops.kiln.select_model('INVOKE_DEFAULT')
-        except Exception as e:
-            logger.error(f"Error opening model selector: {e}")
+        from ....operators.model_selector import show_models
+        show_models()
 
     def _update_model_button_text(self):
-        """Update the model button text to show current model."""
-        if 'model_dropdown' in self.components:
-            current_model = getattr(bpy.context.scene, 'kiln_model', 'openai/gpt-4o')
-            self.components['model_dropdown'].set_text(current_model)
+        from ....operators.model_selector import model_label, selected_model
+        from ....utils.storage import config_storage
+        cfg = config_storage.load_provider_config()
+        self.permission = cfg["agent_permission"]
+        self.local_provider = cfg["type"] == "openai_compat"
+        if "thinking" in self.components:
+            self.components["permission"].set_text(self.permission)
+            self.components["thinking"].active = not cfg["fast_response"]
+            self.sync_controls()
+        button = self.components.get("model_dropdown")
+        if button:
+            button.ready = bool(selected_model())
+            button.set_text(model_label())

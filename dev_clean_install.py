@@ -124,6 +124,11 @@ def main():
         help="Also reinstall the addon in Blender"
     )
     parser.add_argument(
+        "--keep-config",
+        action="store_true",
+        help="Do NOT wipe the config dir (it holds chat_history.json + provider.json)"
+    )
+    parser.add_argument(
         "--blender-version",
         type=str,
         help="Specific Blender version (e.g., 4.5). If not specified, uses latest found"
@@ -138,16 +143,20 @@ def main():
     flatpak_kiln_config = home / ".var" / "app" / "org.blender.Blender" / "config" / "blender" / "kiln"
     standard_kiln_config = home / ".config" / "blender" / "kiln"
     
-    # Clean both possible locations
+    # Clean both possible locations (skipped with --keep-config: the dir is the
+    # canonical data store for chat history, provider config and settings).
     success = True
-    if flatpak_kiln_config.exists():
-        print("   📍 Found Flatpak config")
-        success = clean_config(flatpak_kiln_config) and success
-    if standard_kiln_config.exists():
-        print("   📍 Found standard config")
-        success = clean_config(standard_kiln_config) and success
-    if not flatpak_kiln_config.exists() and not standard_kiln_config.exists():
-        print("   ℹ️  No existing config directories found")
+    if args.keep_config:
+        print("⏭️  Keeping Kiln config directory (--keep-config)")
+    else:
+        if flatpak_kiln_config.exists():
+            print("   📍 Found Flatpak config")
+            success = clean_config(flatpak_kiln_config) and success
+        if standard_kiln_config.exists():
+            print("   📍 Found standard config")
+            success = clean_config(standard_kiln_config) and success
+        if not flatpak_kiln_config.exists() and not standard_kiln_config.exists():
+            print("   ℹ️  No existing config directories found")
     
     if not success:
         sys.exit(1)
@@ -159,10 +168,13 @@ def main():
             sys.exit(1)
         
         print("\n   📝 Next steps:")
-        print("      1. Open Blender")
-        print("      2. Edit > Preferences > Add-ons")
-        print("      3. Enable 'Kiln' addon (if not already enabled)")
-        print("      4. Reload addon if needed (disable then enable)")
+        print("      1. Open Blender (or if already open: no restart needed)")
+        print("      2. Edit > Preferences > Add-ons > enable 'Kiln' (first time only)")
+        print("      3. After editing code: Ctrl+Alt+R in the 3D Viewport")
+        print("         (or N-panel > Kiln tab > 'Kiln Developer' > Hot-Reload Kiln,")
+        print("          or Python console: bpy.ops.kiln.reload_addon())")
+        print("      💡 The symlink reads this repo live, so hot-reload picks up edits")
+        print("         without removing the addon or restarting Blender.")
     else:
         print("\n💡 Tip: Use --reinstall to also reinstall the addon")
     

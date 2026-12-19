@@ -12,7 +12,7 @@ import time
 import hashlib
 import threading
 from typing import Dict, Any, Callable, Optional, List, Tuple
-from urllib.request import Request, urlopen, HTTPSHandler, build_opener
+from urllib.request import Request, urlopen, HTTPSHandler, HTTPRedirectHandler, build_opener
 from urllib.error import HTTPError, URLError
 from http.client import HTTPConnection, HTTPSConnection
 from collections import OrderedDict
@@ -303,7 +303,12 @@ class OptimizedHTTPClient:
                 # Create new connection
                 return HTTPSConnection(host, port or 443, *args, **kwargs)
 
-        return build_opener(PooledHTTPSHandler(self.connection_pool))
+        class NoProviderRedirect(HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                # Never relay credentials or prompts to a redirected destination.
+                return None
+
+        return build_opener(PooledHTTPSHandler(self.connection_pool), NoProviderRedirect())
 
     def _should_compress(self, data: bytes, url: str = "") -> bool:
         """Determine if request data should be compressed.
@@ -385,7 +390,8 @@ class OptimizedHTTPClient:
 
         # Attempt request with retry logic
         last_error = None
-        for attempt in range(self.retry_manager.max_retries + 1):
+        max_retries = 0 if stream or not use_cache else self.retry_manager.max_retries
+        for attempt in range(max_retries + 1):
             try:
                 logger.debug(f"Attempting {method} {url} (attempt {attempt + 1})")
 
@@ -469,12 +475,7 @@ class OptimizedHTTPClient:
                 try:
                     error_data = e.read()
                     error_body_str = error_data.decode("utf-8", errors="ignore")
-                    # Always log error response body for debugging (use error level so it shows up)
-                    logger.error(
-                        f"OpenRouter API error response (status {e.code}): {error_body_str[:1000]}"
-                    )
                     error_msg = self._extract_error_message(e.code, error_data)
-                    logger.error(f"Extracted error message: {error_msg}")
                 except Exception as read_error:
                     logger.error(
                         f"Failed to read error response: {read_error}, exception: {type(read_error).__name__}"
@@ -492,7 +493,7 @@ class OptimizedHTTPClient:
                     else:
                         final_error = f"HTTP Error {e.code}: Bad Request"
 
-                    logger.error(f"Client error (4xx): {final_error}")
+                    logger.error(f"Provider returned HTTP {e.code}")
                     return {
                         "success": False,
                         "error": final_error,
@@ -501,7 +502,7 @@ class OptimizedHTTPClient:
 
                 # Check if we should retry
                 if (
-                    attempt < self.retry_manager.max_retries
+                    attempt < max_retries
                     and self.retry_manager.should_retry(e, url)
                 ):
                     delay = self.retry_manager.get_retry_delay(attempt, url)
@@ -523,7 +524,7 @@ class OptimizedHTTPClient:
 
                 # Check if we should retry
                 if (
-                    attempt < self.retry_manager.max_retries
+                    attempt < max_retries
                     and self.retry_manager.should_retry(e, url)
                 ):
                     delay = self.retry_manager.get_retry_delay(attempt, url)
@@ -540,7 +541,7 @@ class OptimizedHTTPClient:
                 break
 
         # All attempts failed
-        error_msg = f"Request failed after {self.retry_manager.max_retries + 1} attempts: {last_error}"
+        error_msg = f"Request failed after {max_retries + 1} attempts: {last_error}"
         logger.error(error_msg)
 
         return {

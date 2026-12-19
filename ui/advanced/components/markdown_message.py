@@ -279,6 +279,7 @@ class MarkdownElement:
             'code execution failed', 'execution failed', 'scene reading failed',
             'scene analysis failed', 'web search failed', 'image analysis failed',
             'viewport capture failed', 'render failed', 'properties reading failed',
+            'property reading failed',
             'render settings reading failed', 'nodes analysis failed', 'tool failed'
         ]
 
@@ -288,7 +289,7 @@ class MarkdownElement:
         in_progress_indicators = [
             'writing code', 'reading scene', 'analyzing scene', 'querying',
             'planning', 'thinking', 'processing', 'searching web', 'searching',
-            'analyzing image', 'processing image', 'reading image',
+            'analyzing image', 'processing image', 'reading image', 'reading', 'analyzing',
             'capturing viewport', 'viewport capture', 'taking screenshot',
             'capturing render', 'render capture',
             'rendering scene', 'rendering', 'scene render',
@@ -776,6 +777,10 @@ class ImprovedMarkdownRenderer:
             return 'reading'
         elif 'reading' in block_text_lower and ('properties' in block_text_lower or 'settings' in block_text_lower):
             return 'reading'
+        elif 'retrieved' in block_text_lower:
+            return 'reading'
+        elif 'render' in block_text_lower:
+            return 'render_capture'
 
 
         elif 'planning' in block_text_lower or 'analyzing' in block_text_lower:
@@ -799,6 +804,8 @@ class ImprovedMarkdownRenderer:
 
 
         elif 'searching web' in block_text_lower or 'web search' in block_text_lower:
+            return 'web_search'
+        elif 'searching the web' in block_text_lower:
             return 'web_search'
         elif 'searching' in block_text_lower and ('internet' in block_text_lower or 'online' in block_text_lower):
             return 'web_search'
@@ -852,6 +859,10 @@ class ImprovedMarkdownRenderer:
             return 'scene'
         elif 'scene' in block_text_lower and ('modified' in block_text_lower or 'updated' in block_text_lower):
             return 'scene'
+        elif 'analyzed' in block_text_lower or 'analysed' in block_text_lower:
+            return 'planning'
+        elif block_text.startswith(('\u2713', '\u274c')):
+            return 'tool'
 
         return None
 
@@ -1460,6 +1471,16 @@ class MarkdownMessageComponent(UIComponent):
                     except:
                         text_width = len(element.text) * (element.font_size * MarkdownLayout.TEXT_ESTIMATION_FACTOR)
 
+                    if element.is_animated:
+                        # Reserve room for the animated dots so they never clip.
+                        try:
+                            dots_dimensions = self._get_cached_text_dimensions('....', element.font_size,
+                                                                               element.font_id)
+                            if dots_dimensions:
+                                text_width += dots_dimensions[0]
+                        except Exception:
+                            text_width += 4 * (element.font_size * MarkdownLayout.TEXT_ESTIMATION_FACTOR)
+
                     content_width = padding + icon_size + text_padding + text_width + padding
                     block_width = min(max(content_width, MarkdownLayout.BLOCK_MIN_WIDTH()), available_width)
 
@@ -1779,12 +1800,23 @@ class MarkdownMessageComponent(UIComponent):
 
         from ..colors import Colors
 
+        if element.text.startswith(("✓", "❌")):
+            from .chat_controls import ERROR, GREEN, SURFACE, label, px
+            ok = element.text.startswith("✓")
+            renderer.draw_rounded_rect(block_bounds, SURFACE, px(5))
+            label(renderer, element.text[1:].strip(), x + px(8), y + height // 2,
+                  11, GREEN if ok else ERROR, block_width - px(16))
+            return
+
         block_bg_color = Colors.lighten_color(Colors.Panel, 5)
 
         renderer.draw_rounded_rect(block_bounds, block_bg_color, MarkdownLayout.BLOCK_CORNER_RADIUS())
 
         if element.is_animated:
-            self._render_animated_gradient(renderer, block_bounds, element.get_animation_progress())
+            animation_progress = element.get_animation_progress()
+            self._render_animated_gradient(renderer, block_bounds, animation_progress)
+        else:
+            animation_progress = 0.0
 
         icon_map = {
             'reading': 'scene',
@@ -1825,13 +1857,18 @@ class MarkdownMessageComponent(UIComponent):
 
         text_x = text_start_x
 
+        display_text = element.text
+        if element.is_animated:
+            # Cycle 0-3 dots so the status pill clearly reads as "in progress".
+            display_text = element.text + '.' * (int(animation_progress * 4) % 4)
+
         block_center_y = y + (height // 2)
         baseline_offset = element.font_size * FONT_BASELINE_OFFSET_RATIO
         text_y = block_center_y - baseline_offset - CoordinateSystem.scale_int(2)
 
         blf.size(element.font_id, element.font_size)
         renderer.draw_text(
-            element.text,
+            display_text,
             text_x,
             text_y,
             element.font_size,

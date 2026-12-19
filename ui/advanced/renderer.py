@@ -32,7 +32,9 @@ class UIRenderer:
     def __init__(self):
         self.shader = None
         self.texture_shader = None
-        self._setup_shaders()
+        import bpy
+        if not bpy.app.background:
+            self._setup_shaders()
 
         self._batch_cache = {}
         self._last_font_size = None

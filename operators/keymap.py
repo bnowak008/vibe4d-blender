@@ -71,6 +71,18 @@ class KeymapManager :
             self.keymaps.append((km, kmi_stop))
             logger.info("Added Escape shortcut to stop generation")
 
+            # Ctrl+Alt+R: Hot-reload the addon (developer workflow)
+            kmi_reload = km.keymap_items.new(
+                "kiln.reload_addon",
+                type='R',
+                value='PRESS',
+                ctrl=True,
+                alt=True
+            )
+            kmi_reload.active = True
+            self.keymaps.append((km, kmi_reload))
+            logger.info("Added Ctrl+Alt+R shortcut for addon hot-reload")
+
         except Exception as e :
             logger .error (f"Failed to register keymaps: {str(e)}")
             import traceback 

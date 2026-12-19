@@ -405,7 +405,14 @@ class AuthView(BaseView):
                 logger.info(f"Starting API key validation...")
 
                 try:
-                    config_storage.save_openrouter_api_key(api_key)
+                    from ....api.enhanced_openrouter_client import enhanced_openrouter_client
+                    profile = config_storage.provider_profile("openrouter")
+                    ok, reason = enhanced_openrouter_client.validate_api_key(api_key, provider=profile)
+                    if not ok or not config_storage.save_openrouter_api_key(api_key):
+                        raise ValueError(reason or "Could not save key")
+                    profile["api_key"] = None
+                    if not config_storage.save_provider_config(profile):
+                        raise ValueError("Could not activate OpenRouter")
                     success = True
                     data_or_error = {"status": "authenticated"}
                 except Exception as e:
@@ -551,33 +558,8 @@ class AuthView(BaseView):
             self.callbacks['on_get_api_key']()
 
     def _handle_use_local_server(self):
-        """Onboarding shortcut (plan 3.6): switch to the local model server.
-
-        Saves an openai_compat provider config (default Ollama URL, no key)
-        and re-runs startup view selection — which lands on the main view if
-        the server answers, or the no-connection view with local hints if not.
-        """
-        try:
-            from ....utils.storage import config_storage, PROVIDER_OPENAI_COMPAT
-            cfg = config_storage.load_provider_config()
-            cfg['type'] = PROVIDER_OPENAI_COMPAT
-            if not config_storage.save_provider_config(cfg):
-                logger.error("Local server onboarding: failed to save provider config")
-                self._show_error(True)
-                return
-            logger.info("Local server onboarding: provider set to openai_compat")
-
-            def update_ui():
-                try:
-                    from ..ui_factory import improved_ui_factory
-                    improved_ui_factory.switch_to_appropriate_view_on_startup()
-                except Exception as e:
-                    logger.error(f"Local server onboarding view switch failed: {e}")
-                return None
-
-            bpy.app.timers.register(update_ui, first_interval=0.05)
-        except Exception as e:
-            logger.error(f"Local server onboarding failed: {e}")
+        from ..ui_factory import ViewState
+        self.callbacks["on_view_change"](ViewState.SETTINGS)
 
     def _handle_auth_submit(self):
         """Handle auth submit button click - validate API key."""

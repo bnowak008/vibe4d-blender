@@ -226,14 +226,14 @@ Design: a `provider` dict {type: "openrouter" | "openai_compat", base_url, api_k
 model} in secure storage. LOCAL-FIRST per owner directive: openai_compat is the
 focus and the default; openrouter remains fully supported (key flow unchanged),
 just no longer the assumed default. openai_compat =
-any server speaking OpenAI HTTP (Ollama :11434/v1, LM Studio :1234/v1, llama.cpp
+any server speaking OpenAI HTTP (Ollama :8080/v1, LM Studio :1234/v1, llama.cpp
 llama-server :8080/v1, vLLM :8000/v1).
 
 - [x] 3.1 **Storage** (utils/storage.py): add provider.json via existing
       `_atomic_write` pattern (see openrouter key methods :440-480):
       `save_provider_config()/load_provider_config()/clear_provider_config()`.
       Defaults (local-first): type=openai_compat,
-      base_url=http://localhost:11434/v1 (Ollama), api_key=None; when
+      base_url=http://localhost:8080/v1 (Ollama), api_key=None; when
       type=openrouter, fall back to the openrouter.json key as today.
       Normalize base_url: strip trailing '/', require http(s)://, block 0.0.0.0.
 - [x] 3.2 **Client** (api/enhanced_openrouter_client.py):
@@ -262,7 +262,7 @@ llama-server :8080/v1, vLLM :8000/v1).
       section above the API key section (:539 area; follow the api_key_section_title
       section pattern; the old "links" section at :702 was deleted in the de-brand):
       - provider type toggle (Local/OpenAI-compatible | OpenRouter), default Local
-      - base URL TextInput (placeholder http://localhost:11434/v1)
+      - base URL TextInput (placeholder http://localhost:8080/v1)
       - optional API key TextInput (masked; only shown for remote)
       - "Test connection" button → background thread → probe `{base_url}/models`
         via optimized_http_client, status label like api_key_status pattern
@@ -297,7 +297,7 @@ llama-server :8080/v1, vLLM :8000/v1).
       Validation log; live Ollama/LM Studio/llama-server runs still pending —
       no local server on the dev box. Run `.tmp/provider_smoke.py` for the
       offline matrix.)
-  - Ollama: `ollama serve`, base http://localhost:11434/v1; test qwen2.5-coder +
+  - Ollama: `ollama serve`, base http://localhost:8080/v1; test qwen2.5-coder +
     llama3.1 tool calling; check SSE chunk boundaries + [DONE].
   - LM Studio local server (:1234/v1); llama.cpp llama-server (:8080/v1).
   - Confirm no Content-Encoding, tool_calls deltas accumulate correctly

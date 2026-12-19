@@ -1341,6 +1341,8 @@ class TextInput(UIComponent):
             return
 
         text = self._text_lines[0]
+        if getattr(self, "mask_text", False):
+            text = "•" * len(text)
         if not text.strip():
             return
 

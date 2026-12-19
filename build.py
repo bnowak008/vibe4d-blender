@@ -40,7 +40,7 @@ def should_exclude(path: Path) -> bool:
             return True
     
     # Exclude hidden files/directories (starting with .)
-    if path.name.startswith('.') and path.name != '__init__.py':
+    if path.name == 'tests' or path.name.startswith('.'):
         return True
     
     return False

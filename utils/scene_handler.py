@@ -86,7 +86,7 @@ class SceneChangeHandler:
             logger.error(f"Error in scene update handler: {str(e)}")
 
     @persistent
-    def _on_undo_redo(self, scene):
+    def _on_undo_redo(self, scene, depsgraph=None):
         """Handle undo/redo operations."""
         try:
             context = bpy.context

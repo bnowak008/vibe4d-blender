@@ -162,7 +162,7 @@ class CodeExecutor:
             context.scene.kiln_console_output = ""
 
             safe_globals = self._prepare_safe_globals()
-            safe_locals = {}
+            # A single fresh module namespace lets helpers see sibling imports and variables.
 
             print_capture = PrintCapture(context)
             original_stdout = sys.stdout
@@ -174,7 +174,7 @@ class CodeExecutor:
                 viewport_area = None
                 viewport_region = None
                 viewport_space = None
-                for area in context.screen.areas:
+                for area in context.screen.areas if context.screen else ():
                     if area.type == "VIEW_3D":
                         for region in area.regions:
                             if region.type == "WINDOW":
@@ -203,7 +203,6 @@ class CodeExecutor:
                         exec(
                             self.execution_state.execution_content,
                             safe_globals,
-                            safe_locals,
                         )
                 else:
                     logger.warning(
@@ -212,7 +211,6 @@ class CodeExecutor:
                     exec(
                         self.execution_state.execution_content,
                         safe_globals,
-                        safe_locals,
                     )
 
             finally:
@@ -220,37 +218,23 @@ class CodeExecutor:
                 sys.stdout = original_stdout
 
             context.view_layer.update()
-            bpy.ops.wm.redraw_timer(type="DRAW_WIN_SWAP", iterations=1)
+            if context.screen:
+                for area in context.screen.areas:
+                    area.tag_redraw()
 
             logger.info("Code executed successfully")
             return True, None
 
         except Exception as e:
 
-            sys.stdout = original_stdout
-
-            error_msg = str(e)
             error_traceback = traceback.format_exc()
-
-            # Try to extract line number from traceback for better error reporting
-            error_line = None
-            error_line_code = None
-            if hasattr(e, "__traceback__") and e.__traceback__:
-                try:
-                    tb = e.__traceback__
-                    while tb.tb_next:
-                        tb = tb.tb_next
-                    if tb.tb_lineno:
-                        error_line = tb.tb_lineno
-                        # Get the actual line of code that failed
-                        if self.execution_state.execution_content:
-                            lines = self.execution_state.execution_content.split("\n")
-                            if error_line <= len(lines):
-                                error_line_code = lines[error_line - 1].strip()
-                                if error_line_code:
-                                    error_msg += f"\n\nFailed at line {error_line}: {error_line_code}"
-                except Exception:
-                    pass
+            frames = [f for f in traceback.extract_tb(e.__traceback__) if f.filename == "<string>"]
+            error_msg = f"{type(e).__name__}: {e}"
+            if frames:
+                line = frames[-1].lineno
+                lines = self.execution_state.execution_content.splitlines()
+                if 0 < line <= len(lines):
+                    error_msg = f"Line {line} · {error_msg}\n{lines[line-1].strip()}"
 
             self.execution_state.error_info = {
                 "error": error_msg,
@@ -291,48 +275,22 @@ class CodeExecutor:
                 "frame_current": bpy.context.scene.frame_current,
             }
 
-            existing_objects = set(obj.name for obj in bpy.data.objects)
-            existing_meshes = set(mesh.name for mesh in bpy.data.meshes)
-            existing_materials = set(mat.name for mat in bpy.data.materials)
-            existing_textures = set(tex.name for tex in bpy.data.textures)
-            existing_images = set(img.name for img in bpy.data.images)
-            existing_curves = set(curve.name for curve in bpy.data.curves)
-            existing_lights = set(light.name for light in bpy.data.lights)
-            existing_cameras = set(cam.name for cam in bpy.data.cameras)
-
-            self.execution_state.objects_snapshot = {}
-            for obj in bpy.data.objects:
-                # In lightweight mode, only store essential data
-                if use_lightweight and obj.name not in bpy.context.selected_objects:
-                    # For unselected objects in large scenes, store minimal data
-                    self.execution_state.objects_snapshot[obj.name] = {
-                        "location": obj.location.copy(),
-                        "rotation_euler": obj.rotation_euler.copy(),
-                        "scale": obj.scale.copy(),
-                        "hide_viewport": obj.hide_viewport,
-                        "hide_render": obj.hide_render,
-                        "data_name": obj.data.name if obj.data else None,
-                    }
-                else:
-                    # Full data for selected objects or in normal mode
-                    self.execution_state.objects_snapshot[obj.name] = {
-                        "location": obj.location.copy(),
-                        "rotation_euler": obj.rotation_euler.copy(),
-                        "scale": obj.scale.copy(),
-                        "hide_viewport": obj.hide_viewport,
-                        "hide_render": obj.hide_render,
-                        "data_name": obj.data.name if obj.data else None,
-                    }
-
+            # Names can change during a failed script. Track datablocks by session ID.
             self.execution_state.existing_data = {
-                "objects": existing_objects,
-                "meshes": existing_meshes,
-                "materials": existing_materials,
-                "textures": existing_textures,
-                "images": existing_images,
-                "curves": existing_curves,
-                "lights": existing_lights,
-                "cameras": existing_cameras,
+                kind: {item.session_uid for item in getattr(bpy.data, kind)}
+                for kind in ("objects", "meshes", "curves", "lights", "cameras",
+                             "materials", "textures", "images")
+            }
+            self.execution_state.objects_snapshot = {
+                obj.session_uid: {
+                    "name": obj.name,
+                    "location": obj.location.copy(),
+                    "rotation_euler": obj.rotation_euler.copy(),
+                    "scale": obj.scale.copy(),
+                    "hide_viewport": obj.hide_viewport,
+                    "hide_render": obj.hide_render,
+                }
+                for obj in bpy.data.objects if obj.is_editable
             }
 
             # Update optimizer metrics
@@ -392,113 +350,26 @@ class CodeExecutor:
 
             existing_data = self.execution_state.existing_data
 
-            objects_to_remove = []
-            for obj in bpy.data.objects:
-                if obj.name not in existing_data["objects"]:
-                    objects_to_remove.append(obj)
+            complete = True
+            for kind, existing in existing_data.items():
+                collection = getattr(bpy.data, kind)
+                for item in list(collection):
+                    if item.session_uid in existing or (kind != "objects" and item.users):
+                        continue
+                    try:
+                        collection.remove(item, do_unlink=True)
+                    except Exception as exc:
+                        complete = False
+                        logger.warning(f"Could not remove new {kind} datablock: {exc}")
 
-            logger.debug(f"Found {len(objects_to_remove)} new objects to remove")
-            for obj in objects_to_remove:
-                try:
-                    logger.debug(f"Removing newly created object: {obj.name}")
-                    bpy.data.objects.remove(obj, do_unlink=True)
-                except Exception as e:
-                    logger.warning(f"Failed to remove object {obj.name}: {str(e)}")
-
-            meshes_to_remove = []
-            for mesh in bpy.data.meshes:
-                if mesh.name not in existing_data["meshes"] and mesh.users == 0:
-                    meshes_to_remove.append(mesh)
-
-            logger.debug(f"Found {len(meshes_to_remove)} new meshes to remove")
-            for mesh in meshes_to_remove:
-                try:
-                    logger.debug(f"Removing newly created mesh: {mesh.name}")
-                    bpy.data.meshes.remove(mesh)
-                except Exception as e:
-                    logger.warning(f"Failed to remove mesh {mesh.name}: {str(e)}")
-
-            materials_to_remove = []
-            for mat in bpy.data.materials:
-                if mat.name not in existing_data["materials"] and mat.users == 0:
-                    materials_to_remove.append(mat)
-
-            logger.debug(f"Found {len(materials_to_remove)} new materials to remove")
-            for mat in materials_to_remove:
-                try:
-                    logger.debug(f"Removing newly created material: {mat.name}")
-                    bpy.data.materials.remove(mat)
-                except Exception as e:
-                    logger.warning(f"Failed to remove material {mat.name}: {str(e)}")
-
-            curves_to_remove = []
-            for curve in bpy.data.curves:
-                if curve.name not in existing_data["curves"] and curve.users == 0:
-                    curves_to_remove.append(curve)
-
-            logger.debug(f"Found {len(curves_to_remove)} new curves to remove")
-            for curve in curves_to_remove:
-                try:
-                    logger.debug(f"Removing newly created curve: {curve.name}")
-                    bpy.data.curves.remove(curve)
-                except Exception as e:
-                    logger.warning(f"Failed to remove curve {curve.name}: {str(e)}")
-
-            lights_to_remove = []
-            for light in bpy.data.lights:
-                if light.name not in existing_data["lights"] and light.users == 0:
-                    lights_to_remove.append(light)
-
-            logger.debug(f"Found {len(lights_to_remove)} new lights to remove")
-            for light in lights_to_remove:
-                try:
-                    logger.debug(f"Removing newly created light: {light.name}")
-                    bpy.data.lights.remove(light)
-                except Exception as e:
-                    logger.warning(f"Failed to remove light {light.name}: {str(e)}")
-
-            cameras_to_remove = []
-            for cam in bpy.data.cameras:
-                if cam.name not in existing_data["cameras"] and cam.users == 0:
-                    cameras_to_remove.append(cam)
-
-            logger.debug(f"Found {len(cameras_to_remove)} new cameras to remove")
-            for cam in cameras_to_remove:
-                try:
-                    logger.debug(f"Removing newly created camera: {cam.name}")
-                    bpy.data.cameras.remove(cam)
-                except Exception as e:
-                    logger.warning(f"Failed to remove camera {cam.name}: {str(e)}")
-
-            images_to_remove = []
-            for img in bpy.data.images:
-                if img.name not in existing_data["images"] and img.users == 0:
-                    images_to_remove.append(img)
-
-            logger.debug(f"Found {len(images_to_remove)} new images to remove")
-            for img in images_to_remove:
-                try:
-                    logger.debug(f"Removing newly created image: {img.name}")
-                    bpy.data.images.remove(img)
-                except Exception as e:
-                    logger.warning(f"Failed to remove image {img.name}: {str(e)}")
-
-            textures_to_remove = []
-            for tex in bpy.data.textures:
-                if tex.name not in existing_data["textures"] and tex.users == 0:
-                    textures_to_remove.append(tex)
-
-            logger.debug(f"Found {len(textures_to_remove)} new textures to remove")
-            for tex in textures_to_remove:
-                try:
-                    logger.debug(f"Removing newly created texture: {tex.name}")
-                    bpy.data.textures.remove(tex)
-                except Exception as e:
-                    logger.warning(f"Failed to remove texture {tex.name}: {str(e)}")
-
-            for obj_name, obj_state in self.execution_state.objects_snapshot.items():
-                if obj_name in bpy.data.objects:
-                    obj = bpy.data.objects[obj_name]
+            remaining = {obj.session_uid: obj for obj in bpy.data.objects}
+            if existing_data["objects"] - remaining.keys():
+                complete = False
+            for uid, obj_state in self.execution_state.objects_snapshot.items():
+                obj = remaining.get(uid)
+                if obj is not None:
+                    if obj.name != obj_state["name"]:
+                        obj.name = obj_state["name"]
                     obj.location = obj_state["location"]
                     obj.rotation_euler = obj_state["rotation_euler"]
                     obj.scale = obj_state["scale"]
@@ -537,25 +408,17 @@ class CodeExecutor:
             context.view_layer.update()
 
             try:
-                for area in context.screen.areas:
+                for area in context.screen.areas if context.screen else ():
                     area.tag_redraw()
             except Exception:
                 pass
-
-            try:
-                bpy.ops.outliner.orphans_purge(
-                    do_local_ids=True, do_linked_ids=True, do_recursive=True
-                )
-                logger.debug("Orphaned data blocks purged")
-            except Exception as e:
-                logger.warning(f"Failed to purge orphaned data: {str(e)}")
 
             # Update rollback metrics
             rollback_time = time.time() - start_time
             snapshot_optimizer.metrics.rollback_time = rollback_time
 
-            logger.info(f"Rollback completed successfully in {rollback_time:.3f}s")
-            return True
+            logger.info(f"Rollback finished in {rollback_time:.3f}s")
+            return complete
 
         except Exception as e:
             logger.error(f"Rollback failed: {str(e)}")
@@ -683,194 +546,22 @@ class CodeExecutor:
         """
         try:
 
-            clean_error_msg = self._extract_clean_error_message(error_msg)
-
-            code_snippet = (
-                self.execution_state.execution_content[:200]
-                if self.execution_state.execution_content
-                else ""
-            )
-            error_learning.record_error(error_msg, code_snippet)
-
-            logger.info("Rolling back changes due to execution error")
+            snippet = self.execution_state.execution_content[:200]
             rollback_success = self._rollback_changes(context)
-
-            context.scene.kiln_console_output = ""
-
             self.execution_state.clear()
-
-            if not rollback_success:
-                logger.error("Rollback failed")
-                return (
-                    False,
-                    f"Execution failed and rollback unsuccessful: {clean_error_msg}",
-                )
-
-            logger.info("Changes rolled back successfully")
-            return False, clean_error_msg
-
-        except Exception as e:
-            logger.error(f"Error in _handle_execution_error: {str(e)}")
-            return False, f"Error handling failed: {str(e)}"
-
-    def _extract_clean_error_message(self, error_msg: str) -> str:
-        """
-        Extract clean error message from full error string and enhance with helpful context.
-
-        Converts messages like:
-        'Error: GeometryNodeTree object has no attribute inputs Traceback: ...'
-
-        To clean messages like:
-        'GeometryNodeTree object has no attribute inputs'
-
-        Args:
-            error_msg: Full error message string
-
-        Returns:
-            Clean, helpful error message
-        """
-        try:
-
-            clean_msg = error_msg
-            if clean_msg.startswith("Error: "):
-                clean_msg = clean_msg[7:]
-
-            traceback_markers = [
-                " Traceback:",
-                "\nTraceback",
-                "Traceback (most recent call last)",
-            ]
-            for marker in traceback_markers:
-                if marker in clean_msg:
-                    clean_msg = clean_msg.split(marker)[0]
-                    break
-
-            clean_msg = clean_msg.strip()
-
-            enhanced_msg = clean_msg
-
-            if "has no attribute" in clean_msg.lower():
-                if "bpy.context" in clean_msg:
-                    enhanced_msg += "\n\n**Issue:** Invalid context access."
-                    enhanced_msg += "\n**Solution:** Make sure you're accessing valid Blender context properties."
-                elif "object" in clean_msg.lower():
-                    enhanced_msg += "\n\n**Issue:** Object property doesn't exist."
-                    enhanced_msg += "\n**Solution:** Check if the object exists and has the requested property."
-                else:
-                    enhanced_msg += "\n\n**Issue:** Property or method doesn't exist."
-                    enhanced_msg += "\n**Solution:** Check the Blender API documentation for correct property names."
-
-            elif "keyerror" in clean_msg.lower() or "key error" in clean_msg.lower():
-                enhanced_msg += "\n\n**Issue:** Dictionary key not found."
-                enhanced_msg += (
-                    "\n**Solution:** Check if the key exists before accessing it."
-                )
-
-            elif (
-                "indexerror" in clean_msg.lower() or "index error" in clean_msg.lower()
-            ):
-                enhanced_msg += "\n\n**Issue:** List index out of range."
-                enhanced_msg += "\n**Solution:** Make sure the list has enough elements before accessing by index."
-
-            elif "typeerror" in clean_msg.lower() or "type error" in clean_msg.lower():
-                if "unsupported operand" in clean_msg.lower():
-                    enhanced_msg += "\n\n**Issue:** Operation not supported between these data types."
-                    enhanced_msg += "\n**Solution:** Check that you're using compatible data types for the operation."
-                elif "can't convert" in clean_msg.lower():
-                    enhanced_msg += "\n\n**Issue:** Type conversion failed."
-                    enhanced_msg += "\n**Solution:** Make sure the data can be converted to the target type."
-                else:
-                    enhanced_msg += "\n\n**Issue:** Incorrect data type used."
-                    enhanced_msg += "\n**Solution:** Check that you're passing the correct data type to the function."
-
-            elif "nameerror" in clean_msg.lower() or "name error" in clean_msg.lower():
-                enhanced_msg += "\n\n**Issue:** Variable or function name not defined."
-                if (
-                    "listcomp" in clean_msg.lower()
-                    or "list comprehension" in clean_msg.lower()
-                    or "<listcomp>" in clean_msg.lower()
-                ):
-                    enhanced_msg += "\n**Specific Issue:** Variable used in list comprehension is not defined in the outer scope."
-                    # Check if the error message includes the failing code
-                    if "obj" in clean_msg.lower() and (
-                        "matrix_world" in clean_msg.lower()
-                        or "vertices" in clean_msg.lower()
-                        or "mesh" in clean_msg.lower()
-                    ):
-                        enhanced_msg += "\n**Common Pattern:** You're trying to use `obj` in a list comprehension, but `obj` needs to be defined first."
-                        enhanced_msg += "\n**Example Fix:** Instead of `[obj.matrix_world @ v.co for v in mesh.vertices]`, use:"
-                        enhanced_msg += "\n```python"
-                        enhanced_msg += "\nfor obj in bpy.data.objects:"
-                        enhanced_msg += "\n    if obj.type == 'MESH':"
-                        enhanced_msg += "\n        mesh = obj.data"
-                        enhanced_msg += "\n        vertices = [obj.matrix_world @ v.co for v in mesh.vertices]"
-                        enhanced_msg += "\n```"
-                    else:
-                        enhanced_msg += "\n**Solution:** Define the variable before the list comprehension, or use it directly in the comprehension: `[expr for item in collection]` where `item` is the loop variable."
-                else:
-                    enhanced_msg += "\n**Solution:** Make sure all variables and functions are properly defined before use. Check for typos in variable names."
-
-            elif (
-                "syntaxerror" in clean_msg.lower()
-                or "syntax error" in clean_msg.lower()
-            ):
-                enhanced_msg += (
-                    "\n\n**Issue:** Python syntax error in the generated code."
-                )
-                enhanced_msg += "\n**Solution:** The AI generated invalid Python syntax. Try rephrasing your request."
-
-            elif "indentationerror" in clean_msg.lower():
-                enhanced_msg += "\n\n**Issue:** Incorrect code indentation."
-                enhanced_msg += "\n**Solution:** Python requires proper indentation. Try regenerating the code."
-
-            elif (
-                "valueerror" in clean_msg.lower() or "value error" in clean_msg.lower()
-            ):
-                enhanced_msg += "\n\n**Issue:** Invalid value provided to function."
-                enhanced_msg += "\n**Solution:** Check that the values being passed are within acceptable ranges."
-
-            elif "runtimeerror" in clean_msg.lower():
-                if (
-                    "context is incorrect" in clean_msg.lower()
-                    or "context" in clean_msg.lower()
-                ):
-                    enhanced_msg += "\n\n**Issue:** Blender context error."
-                    enhanced_msg += "\n**Solution:** Make sure you're in the right mode (Edit, Object, etc.) for this operation."
-                else:
-                    enhanced_msg += "\n\n**Issue:** Runtime error during execution."
-                    enhanced_msg += "\n**Solution:** Check if all required objects and properties exist."
-
-            elif "permission" in clean_msg.lower() or "access" in clean_msg.lower():
-                enhanced_msg += "\n\n**Issue:** Permission or access denied."
-                enhanced_msg += "\n**Solution:** Make sure Blender has the necessary permissions for this operation."
-
-            elif (
-                "file not found" in clean_msg.lower()
-                or "no such file" in clean_msg.lower()
-            ):
-                enhanced_msg += "\n\n**Issue:** File or path not found."
-                enhanced_msg += "\n**Solution:** Check that the file path is correct and the file exists."
-
-            elif "memory" in clean_msg.lower():
-                enhanced_msg += "\n\n**Issue:** Memory error."
-                enhanced_msg += "\n**Solution:** Try working with smaller datasets or restart Blender to free memory."
-
-            elif "timeout" in clean_msg.lower():
-                enhanced_msg += "\n\n**Issue:** Operation timed out."
-                enhanced_msg += (
-                    "\n**Solution:** Try breaking the task into smaller operations."
-                )
-
+            context.scene.kiln_console_output = ""
+            try:
+                error_learning.record_error(error_msg, snippet)
+            except Exception as exc:
+                logger.warning(f"Could not record execution failure: {exc}")
+            if rollback_success:
+                note = ("Rollback ran for new objects and transforms. Existing geometry, "
+                        "materials and settings may still have changed.")
             else:
-
-                if len(clean_msg) > 10:
-                    enhanced_msg += "\n\n**Tip:** If this error persists, try simplifying your request or asking for a different approach."
-
-            return enhanced_msg
-
-        except Exception as e:
-            logger.error(f"Failed to extract clean error message: {str(e)}")
-            return error_msg
+                note = "Rollback incomplete. Check the scene before retrying."
+            return False, f"{error_msg}\n{note}"
+        except Exception as exc:
+            return False, f"{error_msg}\nRollback error: {exc}"
 
     def accept_execution(self, context) -> bool:
         """

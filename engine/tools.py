@@ -12,6 +12,8 @@ Implements backend tools that can be called by the AI assistant:
 """
 
 import bpy
+from functools import partial
+from .build_tools import TOOLS, build
 import gpu
 from gpu.types import GPUTexture
 import base64
@@ -32,7 +34,9 @@ class ToolsManager:
 
     def __init__(self):
         self.tools = {
+            **{name: partial(build, name) for name in TOOLS},
             "execute": self._execute_tool,
+            "edit_selected": self._edit_selected,
             "scene_context": self._scene_context_tool,
             "viewport": self._viewport_tool,
             "add_viewport_render": self._viewport_tool,
@@ -74,6 +78,38 @@ class ToolsManager:
             logger.error(f"Error in tool '{tool_name}': {str(e)}")
             logger.error(traceback.format_exc())
             return False, {"result": str(e), "status": "error"}
+
+    def _edit_selected(self, arguments, context):
+        """Return observed values, including a failure if Blender changed the input."""
+        import math
+
+        target = arguments.get("target")
+        action = arguments.get("action")
+        value = arguments.get("value")
+        if (not isinstance(target, str) or action not in ("location", "scale", "color")
+                or not isinstance(value, list) or len(value) != 3
+                or not all(type(x) in (int, float) and math.isfinite(x) for x in value)):
+            return False, "Expected target, action and three finite numbers"
+        if action == "color" and not all(0 <= x <= 1 for x in value):
+            return False, "RGB values must be between 0 and 1"
+        result = bpy.ops.kiln.edit_selected("EXEC_DEFAULT", True, target=target, action=action, value=value)
+        if "FINISHED" not in result:
+            return False, "Select an editable object in Object Mode. Color requires a single-user mesh."
+        obj = context.scene.objects[target]
+        actual = (obj.active_material.diffuse_color[:3] if action == "color"
+                  else list(getattr(obj, action)))
+        ok = all(math.isclose(a, b, abs_tol=1e-5, rel_tol=1e-5) for a, b in zip(actual, value))
+        observed = {"object": target, action: actual, "verified": ok}
+        if obj.type == "MESH" and action in ("location", "scale"):
+            evaluated = obj.evaluated_get(context.evaluated_depsgraph_get())
+            if evaluated.type == "MESH" and evaluated.data.vertices:
+                # A transformed bounding box encloses the mesh. Its corners need
+                # not touch the mesh, particularly after rotation.
+                corners = [evaluated.matrix_world @ Vector(v) for v in evaluated.bound_box]
+                observed["bounding_box_world_z_range"] = [
+                    min(v.z for v in corners), max(v.z for v in corners)
+                ]
+        return ok, observed
 
     def _execute_tool(self, arguments: Dict[str, Any], context) -> Tuple[bool, Any]:
         """Execute Python code."""
@@ -254,139 +290,96 @@ class ToolsManager:
             logger.error(f"Full traceback: {traceback.format_exc()}")
             return False, {"result": f"Scene context error: {str(e)}"}
 
-    def _viewport_tool(self, arguments: Dict[str, Any], context) -> Tuple[bool, Any]:
-        """Capture viewport screenshot and return as base64 data URI."""
+    def _viewport_tool(self, arguments, context):
+        """Capture only a 3D area. Never fall back to a window screenshot."""
+        if bpy.app.background or not context.screen:
+            return False, "No interactive viewport. Use review_mesh instead."
+        from ..ui.advanced.manager import ui_manager
+
+        areas = [
+            a
+            for a in context.screen.areas
+            if a.type == "VIEW_3D" and a != ui_manager.state.target_area
+        ]
+        if not areas:
+            return False, "Open a separate 3D viewport for review."
+        area = max(areas, key=lambda a: a.width * a.height)
+        space = area.spaces.active
+        region = space.region_3d
+        camera_view = arguments.get("view") == "camera"
+        if camera_view and (
+            not context.scene.camera
+            or space.region_quadviews
+            or space.lock_camera
+            or space.use_local_camera
+        ):
+            return (
+                False,
+                "Camera review needs an unlocked scene camera and a single view",
+            )
+        shading = space.shading
+        previous = shading.type
+        mode = arguments.get("shading_mode", previous)
+        if mode not in {"SOLID", "WIREFRAME", "MATERIAL", "RENDERED"}:
+            return False, "Invalid viewport shading"
+        previous_view = region.view_perspective
+        previous_zoom = region.view_camera_zoom
+        previous_offset = region.view_camera_offset[:]
         try:
-            logger.info(f"Starting viewport capture with arguments: {arguments}")
-
-            shading_mode = arguments.get("shading_mode", None)
-            logger.info(f"Shading mode requested: {shading_mode}")
-
-            view3d_area = None
-            available_areas = []
-            for area in context.screen.areas:
-                available_areas.append(area.type)
-                if area.type == "VIEW_3D":
-                    view3d_area = area
-                    break
-
-            logger.info(f"Available areas: {available_areas}")
-
-            if not view3d_area:
-                error_msg = (
-                    f"No active 3D viewport found. Available areas: {available_areas}"
-                )
-                logger.error(error_msg)
-                return False, error_msg
-
-            logger.info(f"Found 3D viewport area: {view3d_area}")
-
-            space_3d = None
-            available_spaces = []
-            for space in view3d_area.spaces:
-                available_spaces.append(space.type)
-                if space.type == "VIEW_3D":
-                    space_3d = space
-                    break
-
-            logger.info(f"Available spaces in 3D area: {available_spaces}")
-
-            if not space_3d:
-                error_msg = (
-                    f"No 3D viewport space found. Available spaces: {available_spaces}"
-                )
-                logger.error(error_msg)
-                return False, error_msg
-
-            original_shading_type = space_3d.shading.type
-
-            if shading_mode and shading_mode in [
-                "WIREFRAME",
-                "SOLID",
-                "MATERIAL",
-                "RENDERED",
-            ]:
-                space_3d.shading.type = shading_mode
-                logger.info(f"Changed shading mode to: {shading_mode}")
-
-            view3d_area.tag_redraw()
-            bpy.ops.wm.redraw_timer(type="DRAW_WIN_SWAP", iterations=1)
-
-            temp_file = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
-            temp_filepath = temp_file.name
-            temp_file.close()
-
-            try:
-
-                bpy.ops.screen.screenshot(filepath=temp_filepath)
-
-                if not os.path.exists(temp_filepath):
-                    return False, "Screenshot was not created"
-
-                file_size = os.path.getsize(temp_filepath)
-                logger.info(f"Screenshot captured, file size: {file_size} bytes")
-
-                with open(temp_filepath, "rb") as f:
-                    image_data = f.read()
-
-                width, height = view3d_area.width, view3d_area.height
+            if camera_view:
+                region.view_perspective = "CAMERA"
+                region.view_camera_zoom = 0
+                region.view_camera_offset = (0, 0)
+            with tempfile.TemporaryDirectory() as folder:
+                path = os.path.join(folder, "review.png")
+                if mode != previous:
+                    shading.type = mode
+                area.tag_redraw()
+                bpy.ops.wm.redraw_timer(type="DRAW_WIN_SWAP", iterations=1)
+                # redraw_timer can clear the area override. Establish it after redraw.
+                with context.temp_override(area=area):
+                    if "FINISHED" not in bpy.ops.screen.screenshot_area(filepath=path):
+                        return False, "Viewport capture unavailable"
+                image = bpy.data.images.load(path, check_existing=False)
                 try:
-                    from PIL import Image
-
-                    with Image.open(temp_filepath) as img:
-                        width, height = img.size
-                        logger.info(f"Screenshot dimensions: {width}x{height}")
-                except ImportError:
-                    logger.info(f"Estimated screenshot dimensions: {width}x{height}")
-
-                import base64
-
-                base64_data = base64.b64encode(image_data).decode("utf-8")
-                data_uri = f"data:image/png;base64,{base64_data}"
-
-                logger.info(
-                    f"Successfully encoded {len(base64_data)} characters of base64 data"
-                )
-
+                    w, h = image.size
+                    if min(w, h) < 64 or w > area.width + 2 or h > area.height + 2:
+                        return (
+                            False,
+                            "Invalid viewport dimensions. Use review_mesh instead.",
+                        )
+                    if max(w, h) > 1024:
+                        ratio = 1024 / max(w, h)
+                        image.scale(max(1, round(w * ratio)), max(1, round(h * ratio)))
+                        image.save()
+                    width, height = image.size
+                finally:
+                    bpy.data.images.remove(image)
+                with open(path, "rb") as f:
+                    png = f.read()
+                if not png.startswith(b"\x89PNG") or len(png) > 5_000_000:
+                    return False, "Expected a PNG viewport image under 5 MB"
                 return True, {
                     "result": {
-                        "data_uri": data_uri,
+                        "data_uri": "data:image/png;base64,"
+                        + base64.b64encode(png).decode("ascii"),
                         "width": width,
                         "height": height,
-                        "original_viewport_size": [
-                            view3d_area.width,
-                            view3d_area.height,
-                        ],
-                        "size_bytes": file_size,
+                        "original_viewport_size": [w, h],
+                        "size_bytes": len(png),
                         "format": "PNG",
-                        "shading_mode": shading_mode or original_shading_type,
+                        "shading_mode": mode,
                     }
                 }
-
-            finally:
-
-                if shading_mode and shading_mode in [
-                    "WIREFRAME",
-                    "SOLID",
-                    "MATERIAL",
-                    "RENDERED",
-                ]:
-                    space_3d.shading.type = original_shading_type
-                    logger.info(f"Restored shading mode to: {original_shading_type}")
-
-                try:
-                    os.unlink(temp_filepath)
-                except Exception as cleanup_error:
-                    logger.warning(
-                        f"Failed to clean up temporary file: {cleanup_error}"
-                    )
-
-        except Exception as e:
-            logger.error(f"Viewport capture failed with exception: {str(e)}")
-            import traceback
-
-            logger.error(f"Full traceback: {traceback.format_exc()}")
-            return False, f"Viewport capture failed: {str(e)}"
+        finally:
+            if camera_view:
+                region.view_camera_zoom = previous_zoom
+                region.view_camera_offset = previous_offset
+                region.view_perspective = previous_view
+                area.tag_redraw()
+            if shading.type != previous:
+                shading.type = previous
+                area.tag_redraw()
 
     def _see_render_tool(self, arguments: Dict[str, Any], context) -> Tuple[bool, Any]:
         """Render current scene with active camera and return as base64 data URI."""

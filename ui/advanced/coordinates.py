@@ -19,7 +19,7 @@ class CoordinateSystem:
     def get_ui_scale() -> float:
         """Get the current UI scale from Blender preferences."""
         try:
-            return bpy.context.preferences.system.ui_scale
+            return bpy.context.preferences.system.ui_scale or 1.0
         except (AttributeError, RuntimeError):
 
             return 1.0

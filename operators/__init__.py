@@ -3,6 +3,7 @@ import bpy
 from . import auth
 from . import base
 from . import debug_console
+from . import dev_reload
 from . import execution
 from . import history
 from . import instructions
@@ -19,6 +20,7 @@ classes.extend(execution.classes)
 classes.extend(history.classes)
 classes.extend(model_selector.classes)
 classes.extend(ui.classes)
+classes.extend(dev_reload.classes)
 
 __all__ = ['classes']
 
@@ -43,6 +45,7 @@ def register():
 
 
 def unregister():
+    model_selector.cancel_discovery()
     keymap.unregister()
     
     # Unregister debug console with its properties

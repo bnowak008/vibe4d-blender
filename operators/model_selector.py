@@ -1,239 +1,269 @@
-"""
-Model selector operator using native Blender UI.
-"""
+"""Discovery runs off-thread. Only the current profile can update Blender."""
 
-import bpy
-from bpy.props import StringProperty, EnumProperty
-import logging
 import threading
 
-logger = logging.getLogger(__name__)
+import bpy
+from bpy.props import EnumProperty, StringProperty
+
+from ..utils.storage import config_storage
+from ..llm.models import DEFAULT_MODEL
 
 _cached_models = []
-_is_fetching = False
-
-# Fallback enum item shown when a local server's model list is not available
-# yet (selecting it just reports an error instead of writing a bogus model id).
-_NO_MODELS_ITEM_ID = "__kiln_no_models__"
-
-
-def _get_provider_type() -> str:
-    """Effective provider type ("openrouter" | "openai_compat"); local-first."""
-    try:
-        from ..utils.storage import config_storage
-        return config_storage.load_provider_config().get('type', 'openai_compat')
-    except Exception:
-        return 'openrouter'
+_generation = 0
+_status = "Choose model"
+_endpoint = None
+_items = []  # Blender must retain references to dynamic enum strings.
 
 
-def get_model_items(self, context):
-    """Dynamic enum items callback for model selection."""
-    global _cached_models
+def _refresh_header():
+    from ..ui.advanced.manager import ui_manager
+    from ..ui.advanced.ui_factory import ViewState
 
-    provider_type = _get_provider_type()
+    ui_manager.factory.views[ViewState.MAIN]._update_model_button_text()
+    if ui_manager.state.target_area:
+        ui_manager.state.target_area.tag_redraw()
 
-    if _cached_models:
-        items = []
-        current_provider = None
-        for i, model in enumerate(_cached_models):
-            supports_tools = model.get('supports_tools', False)
-            # Local /models never advertises tool support — filtering on it
-            # would empty the list (plan 3.3: show all, hint only).
-            if provider_type == 'openrouter' and not supports_tools:
-                continue
 
-            model_id = model.get('id', '')
-            provider = model.get('provider', '')
+def _identity(cfg):
+    return cfg["type"], cfg["base_url"], cfg["api_key"]
 
-            if provider and provider != current_provider:
-                current_provider = provider
 
-            hint = f"Provider: {provider}" if provider else ""
-            if supports_tools is None:
-                hint = (hint + " | ").strip(" |") if hint else ""
-                hint += "tool support: unknown (per-model)"
-            elif supports_tools is False and provider_type != 'openrouter':
-                hint = (hint + " | ").strip(" |") if hint else ""
-                hint += "no tool calling"
+def model_supports_tools(cfg, model):
+    if _identity(cfg) == _endpoint:
+        return next((m.get("supports_tools") for m in _cached_models if m["id"] == model), None)
+    return None
 
-            items.append((
-                model_id,
-                model_id,
-                hint,
-                i
-            ))
-        
-        if items:
-            return items
-    
-    if provider_type == 'openai_compat':
-        # A stale OpenRouter id list is useless for a local server; show the
-        # current model (so the enum has a valid value) or a refresh hint.
-        current_model = getattr(context.scene, 'kiln_model', '') or ''
-        if current_model and not _cached_models:
-            return [(current_model, current_model,
-                     "Current model — use 'Enter Model' or 'Refresh Models'", 0)]
-        return [(_NO_MODELS_ITEM_ID, "No models — refresh first",
-                 "Start your local server and run Refresh Models, or use Enter Model", 0)]
 
-    from ..llm.models import OPENROUTER_MODELS
-    return [
-        (m['id'], m['id'], "", i)
-        for i, m in enumerate(OPENROUTER_MODELS)
-        if m.get('supports_tools', True)
-    ]
+def selected_model():
+    cfg = config_storage.load_provider_config()
+    if cfg["type"] == "openrouter":
+        return (cfg["model"] or DEFAULT_MODEL) if cfg["api_key"] else ""
+    if cfg["manual_model"]:
+        return cfg["model"]
+    if _identity(cfg) == _endpoint and cfg["model"] in {
+        m["id"] for m in _cached_models
+    }:
+        return cfg["model"]
+    return ""
+
+
+def model_label():
+    model = selected_model()
+    if not model:
+        return _status
+    profile = config_storage.load_provider_config()
+    if profile["type"] == "openai_compat":
+        return ("Local · Fast · " if profile["fast_response"] else "Local · ") + model
+    return "Cloud · " + model
+
+
+def choose(model, manual=False):
+    cfg = config_storage.load_provider_config()
+    cfg.update(model=model, manual_model=manual)
+    if cfg["type"] == "openrouter":
+        cfg["api_key"] = None
+    if not config_storage.save_provider_config(cfg):
+        raise ValueError("Could not save model selection")
+    bpy.context.scene.kiln_model = model
+    _refresh_header()
+
+
+def cancel_discovery():
+    global _generation, _endpoint, _cached_models
+    _generation += 1
+    _endpoint = None
+    _cached_models = []
 
 
 def fetch_models_background():
-    """Fetch models from OpenRouter in background."""
-    global _cached_models, _is_fetching
-    
-    if _is_fetching:
-        return
-    
-    _is_fetching = True
-    
-    def fetch():
-        global _cached_models, _is_fetching
-        try:
-            from ..utils.storage import config_storage
-            from ..api.enhanced_openrouter_client import enhanced_openrouter_client
-            
-            provider = config_storage.load_provider_config()
-            api_key = provider.get('api_key')
-            if provider.get('type') == 'openrouter' and not api_key:
-                _is_fetching = False
-                return
-            
-            # For openai_compat the key is optional — fetch_models resolves the
-            # endpoint/headers from the provider config itself.
-            success, models, error = enhanced_openrouter_client.fetch_models(api_key)
-            if success:
-                _cached_models = models
-                logger.info(f"Cached {len(models)} models for selector")
-            else:
-                logger.warning(f"Failed to fetch models: {error}")
-        except Exception as e:
-            logger.error(f"Error fetching models: {e}")
-        finally:
-            _is_fetching = False
-    
-    thread = threading.Thread(target=fetch, daemon=True)
-    thread.start()
+    global _generation, _cached_models, _status, _endpoint
+    from ..api.enhanced_openrouter_client import enhanced_openrouter_client
+
+    cfg = config_storage.load_provider_config()
+    _generation += 1
+    generation = _generation
+    _cached_models = []
+    _endpoint = _identity(cfg)
+    _status = "Finding models…"
+    _refresh_header()
+    result = []
+
+    def worker():
+        result.append(enhanced_openrouter_client.fetch_models(provider=cfg))
+
+    def publish():
+        global _cached_models, _status
+        if generation != _generation:
+            return None
+        if not result:
+            return 0.1
+        current = config_storage.load_provider_config()
+        if _identity(current) != _identity(cfg):
+            return None
+        ok, models, error = result[0]
+        _cached_models = models
+        _status = (
+            ("Choose model" if models else "No models loaded")
+            if ok
+            else (error or "Offline")
+        )
+        if current["type"] == "openai_compat" and not current["manual_model"]:
+            ids = [m["id"] for m in models]
+            if len(ids) == 1 and current["model"] != ids[0]:
+                choose(ids[0])
+        if bpy.context.scene:
+            bpy.context.scene.kiln_model = selected_model()
+        _refresh_header()
+        return None
+
+    threading.Thread(target=worker, daemon=True).start()
+    bpy.app.timers.register(publish, first_interval=0.05)
+
+
+def get_model_items(self, context):
+    global _items
+    _items = [
+        (model["id"], model["id"], model["name"] or "", i)
+        for i, model in enumerate(_cached_models)
+    ]
+    return _items
 
 
 class KILN_OT_SelectModel(bpy.types.Operator):
-    """Select AI model from available models"""
     bl_idname = "kiln.select_model"
-    bl_label = "Select Model"
+    bl_label = "Find Model"
     bl_property = "model"
-    bl_options = {'REGISTER', 'INTERNAL'}
-    
-    model: EnumProperty(
-        name="Model",
-        description="Select AI model",
-        items=get_model_items,
-    )
-    
-    def execute(self, context):
-        if self.model == _NO_MODELS_ITEM_ID:
-            self.report({'WARNING'}, "No models fetched yet — start the server and Refresh Models, or enter an id manually")
-            return {'CANCELLED'}
+    model: EnumProperty(items=get_model_items)
 
-        context.scene.kiln_model = self.model
-        
-        from ..utils.settings_manager import settings_manager
-        settings_manager.save_settings(context)
-        
-        logger.info(f"Model selected: {self.model}")
-        
-        try:
-            from ..ui.advanced.manager import ui_manager
-            from ..ui.advanced.ui_factory import ViewState
-            if ui_manager and ui_manager.factory:
-                main_view = ui_manager.factory.views.get(ViewState.MAIN)
-                if main_view and hasattr(main_view, '_update_model_button_text'):
-                    main_view._update_model_button_text()
-        except Exception as e:
-            logger.debug(f"Could not update model button: {e}")
-        
-        for area in context.screen.areas:
-            area.tag_redraw()
-        
-        return {'FINISHED'}
-    
     def invoke(self, context, event):
-        fetch_models_background()
-        
-        wm = context.window_manager
-        wm.invoke_search_popup(self)
-        return {'FINISHED'}
+        context.window_manager.invoke_search_popup(self)
+        return {"FINISHED"}
+
+    def execute(self, context):
+        if (
+            not self.model
+            or _identity(config_storage.load_provider_config()) != _endpoint
+        ):
+            return {"CANCELLED"}
+        choose(self.model)
+        return {"FINISHED"}
 
 
 class KILN_OT_EnterModel(bpy.types.Operator):
-    """Type a model id manually (e.g. a model name served by a local server)"""
     bl_idname = "kiln.enter_model"
-    bl_label = "Enter Model Id"
-    bl_options = {'REGISTER', 'INTERNAL'}
-    
-    model_id: StringProperty(
-        name="Model",
-        description="Model id exactly as the server's /models endpoint advertises it"
-    )
-    
+    bl_label = "Enter Model ID"
+    model_id: StringProperty(name="Exact ID")
+
     def invoke(self, context, event):
-        try:
-            self.model_id = getattr(context.scene, 'kiln_model', '') or ''
-        except Exception:
-            self.model_id = ''
-        return context.window_manager.invoke_props_dialog(self)
-    
+        self.model_id = config_storage.load_provider_config()["model"]
+        return context.window_manager.invoke_props_dialog(self, width=400)
+
     def execute(self, context):
-        model = (self.model_id or "").strip()
-        if not model:
-            self.report({'ERROR'}, "Model id required")
-            return {'CANCELLED'}
-        
-        context.scene.kiln_model = model
-        
-        from ..utils.settings_manager import settings_manager
-        settings_manager.save_settings(context)
-        
-        logger.info(f"Model id entered manually: {model}")
-        self.report({'INFO'}, f"Model set to: {model}")
-        
-        try:
-            from ..ui.advanced.manager import ui_manager
-            from ..ui.advanced.ui_factory import ViewState
-            if ui_manager and ui_manager.factory:
-                main_view = ui_manager.factory.views.get(ViewState.MAIN)
-                if main_view and hasattr(main_view, '_update_model_button_text'):
-                    main_view._update_model_button_text()
-        except Exception as e:
-            logger.debug(f"Could not update model button: {e}")
-        
-        for area in context.screen.areas:
-            area.tag_redraw()
-        
-        return {'FINISHED'}
+        if not self.model_id.strip():
+            return {"CANCELLED"}
+        choose(self.model_id.strip(), manual=True)
+        return {"FINISHED"}
 
 
 class KILN_OT_RefreshModels(bpy.types.Operator):
-    """Refresh the list of available models from the configured provider"""
     bl_idname = "kiln.refresh_models"
     bl_label = "Refresh Models"
-    bl_options = {'REGISTER', 'INTERNAL'}
-    
+
     def execute(self, context):
-        global _cached_models
-        _cached_models = []
         fetch_models_background()
-        self.report({'INFO'}, "Refreshing model list...")
-        return {'FINISHED'}
+        return {"FINISHED"}
+
+
+class KILN_OT_GenerationSettings(bpy.types.Operator):
+    """Configure generation for the active provider. Zero uses the server default"""
+
+    bl_idname = "kiln.generation_settings"
+    bl_label = "Generation Settings"
+
+    visual_review: bpy.props.BoolProperty(
+        name="Share 3D viewport for visual review",
+        description="Allow Agent to send the largest 3D area including overlays to this endpoint and model. Requires vision support",
+    )
+    fast_response: bpy.props.BoolProperty(
+        name="Fast response (disable thinking)",
+        description="Ask a compatible local server to skip extended reasoning. May reduce quality on complex tasks",
+    )
+    use_temperature: bpy.props.BoolProperty(name="Override temperature")
+    temperature: bpy.props.FloatProperty(name="Temperature", min=0, max=2, default=0.3)
+    max_tokens: bpy.props.IntProperty(name="Output limit (0 = default)", min=0)
+    history_token_budget: bpy.props.IntProperty(name="History budget (0 = auto)", min=0)
+    timeout: bpy.props.IntProperty(name="Timeout in seconds (0 = auto)", min=0)
+
+    def invoke(self, context, event):
+        cfg = config_storage.load_provider_config()
+        self.profile = _identity(cfg)
+        self.fast_response = cfg["fast_response"]
+        self.review_model = selected_model()
+        self.visual_review = cfg.get("vision_target") == [cfg["base_url"],self.review_model]
+        self.use_temperature = cfg["temperature"] is not None
+        if self.use_temperature:
+            self.temperature = cfg["temperature"]
+        for key in ("max_tokens", "history_token_budget", "timeout"):
+            setattr(self, key, cfg[key] or 0)
+        return context.window_manager.invoke_props_dialog(self, width=390)
+
+    def draw(self, context):
+        self.layout.label(text=model_label())
+        if self.profile[0] == "openai_compat":
+            self.layout.prop(self, "visual_review")
+            self.layout.label(text="Sends viewport images to this model. Requires vision.")
+            self.layout.prop(self, "fast_response")
+            self.layout.label(text="Requires a compatible server, such as Qwen on llama.cpp.")
+        self.layout.prop(self, "use_temperature")
+        if self.use_temperature:
+            self.layout.prop(self, "temperature")
+        for key in ("max_tokens", "history_token_budget", "timeout"):
+            self.layout.prop(self, key)
+
+    def execute(self, context):
+        cfg = config_storage.load_provider_config()
+        if getattr(self, "profile", _identity(cfg)) != _identity(cfg):
+            return {"CANCELLED"}
+        if self.properties.is_property_set("visual_review"):
+            model = selected_model()
+            if self.visual_review and (not model or getattr(self,"review_model",model)!=model):
+                return {"CANCELLED"}
+            cfg["vision_target"] = [cfg["base_url"],model] if self.visual_review else None
+        cfg.update(
+            temperature=self.temperature if self.use_temperature else None,
+            fast_response=self.fast_response,
+            max_tokens=self.max_tokens,
+            history_token_budget=self.history_token_budget,
+            timeout=self.timeout,
+        )
+        if cfg["type"] == "openrouter":
+            cfg["api_key"] = None
+        if not config_storage.save_provider_config(cfg):
+            return {"CANCELLED"}
+        _refresh_header()
+        return {"FINISHED"}
+
+
+def show_models():
+    def draw(menu, context):
+        layout = menu.layout
+        layout.label(text=config_storage.load_provider_config()["base_url"])
+        layout.label(text=model_label())
+        layout.separator()
+        layout.operator_context = "INVOKE_DEFAULT"
+        if _cached_models:
+            layout.operator("kiln.select_model", icon="VIEWZOOM")
+        layout.operator("kiln.refresh_models", icon="FILE_REFRESH")
+        layout.operator("kiln.enter_model", icon="GREASEPENCIL")
+        layout.separator()
+        layout.operator("kiln.generation_settings", icon="PREFERENCES")
+
+    bpy.context.window_manager.popup_menu(draw, title="Kiln · Models")
 
 
 classes = [
     KILN_OT_SelectModel,
     KILN_OT_EnterModel,
     KILN_OT_RefreshModels,
+    KILN_OT_GenerationSettings,
 ]

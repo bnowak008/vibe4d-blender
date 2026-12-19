@@ -25,9 +25,6 @@ class HistoryManager:
         self._unsent_text_per_chat: Dict[str, str] = {}
         self._message_cache: Dict[str, List[ChatMessage]] = {}  # Cache for optimization
         self._session_cache: Dict[str, ChatSession] = {}  # Session tracking
-        self._optimization_interval = 100  # Optimize every 100 messages
-        self._message_count = 0
-        self._last_optimization = 0
         logger.info("HistoryManager initialized with optimization support")
 
     # ==================== FILE PERSISTENCE (config dir) ====================
@@ -171,14 +168,14 @@ class HistoryManager:
                 return
 
             if text is None:
-                text = ""
+                text = self.get_current_text_input(context)
 
             self._unsent_text_per_chat[chat_id] = text
 
             context.scene.kiln_current_text_input = text
 
             logger.debug(
-                f"Saved unsent text for chat {chat_id}: '{text[:50]}...' ({len(text)} chars)"
+                f"Saved unsent text for chat {chat_id} ({len(text)} chars)"
             )
 
         except Exception as e:
@@ -198,7 +195,7 @@ class HistoryManager:
             context.scene.kiln_current_text_input = saved_text
 
             logger.debug(
-                f"Restored unsent text for chat {chat_id}: '{saved_text[:50]}...' ({len(saved_text)} chars)"
+                f"Restored unsent text for chat {chat_id} ({len(saved_text)} chars)"
             )
 
         except Exception as e:
@@ -293,55 +290,34 @@ class HistoryManager:
         image_data: str = None,
         tool_call_id: str = None,
     ) -> bool:
-        """Add a message to the current chat with automatic optimization."""
+        return self.add_messages(context, [dict(role=role, content=content,
+            tool_calls=tool_calls, image_data=image_data, tool_call_id=tool_call_id)])
+
+    def add_messages(self, context, records):
+        """Append one complete turn. Compact model input only, never the saved chat."""
+        chat_id = self.get_current_chat_id(context)
+        messages = context.scene.kiln_chat_messages
+        start = len(messages)
         try:
-            chat_id = self.get_current_chat_id(context)
-
-            chat_messages = context.scene.kiln_chat_messages
-            new_message = chat_messages.add()
-            new_message.chat_id = chat_id
-            new_message.role = role
-            new_message.content = content
-            new_message.timestamp = datetime.now().isoformat()
-            new_message.message_id = f"{role}_{int(datetime.now().timestamp() * 1000)}"
-
-            if tool_calls:
-                new_message.tool_calls_json = json.dumps(tool_calls)
-
-            if image_data:
-                new_message.image_data = image_data
-
-            if tool_call_id and role == "tool":
-                new_message.tool_call_id = tool_call_id
-
-            logger.debug(f"Added {role} message to chat {chat_id}")
-
-            # Increment message count and check if optimization is needed
-            self._message_count += 1
-            if (
-                self._message_count - self._last_optimization
-                >= self._optimization_interval
-            ):
-                # Run optimization in background (don't block UI)
-                logger.info(
-                    f"Triggering automatic history optimization after {self._message_count} messages"
-                )
-                try:
-                    # Only optimize if we have many messages
-                    total_messages = len(chat_messages)
-                    if total_messages > 200:
-                        self.optimize_chat_history(context, chat_id, force=False)
-                except Exception as opt_e:
-                    logger.warning(f"Automatic optimization failed: {str(opt_e)}")
-                self._last_optimization = self._message_count
-
-            self._persist(context)
-
-            return True
-
-        except Exception as e:
-            logger.error(f"Failed to add message: {str(e)}")
+            for record in records:
+                msg = messages.add()
+                msg.chat_id = chat_id
+                msg.role = record["role"]
+                msg.content = record["content"]
+                msg.timestamp = datetime.now().isoformat()
+                msg.message_id = f"{msg.role}_{uuid.uuid4().hex}"
+                if record.get("tool_calls"):
+                    msg.tool_calls_json = json.dumps(record["tool_calls"])
+                if record.get("image_data"):
+                    msg.image_data = record["image_data"]
+                if msg.role == "tool" and record.get("tool_call_id"):
+                    msg.tool_call_id = record["tool_call_id"]
+        except Exception as exc:
+            while len(messages) > start:
+                messages.remove(len(messages) - 1)
+            logger.error(f"Failed to add chat messages: {exc}")
             return False
+        return self._persist(context)
 
     def add_error_message(self, context, error_content: str) -> bool:
         """Add an error message to the current chat."""

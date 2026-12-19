@@ -145,6 +145,11 @@ class UIComponent(ABC):
             logger = logging.getLogger(__name__)
             logger.debug(f"Failed to refresh theme for {type(self).__name__}: {e}")
 
+    def cleanup(self):
+        """Detach a retired component from the overlay."""
+        self.event_handlers.clear()
+        self.ui_state = None
+
     def invalidate(self):
         """Mark component as needing visual refresh (override in subclasses)."""
         pass

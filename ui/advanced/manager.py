@@ -3,6 +3,7 @@ Main UI manager that orchestrates the entire UI system.
 """
 
 import hashlib
+import json
 import logging
 import time
 from typing import Optional, Tuple, TYPE_CHECKING, Dict, Any
@@ -160,6 +161,8 @@ class UIManager:
 
         self._is_generating = False
         self._current_ai_component = None
+        self._ai_component_is_placeholder = False
+        self._thinking_placeholder_markdown = "[Thinking]"
         self._openrouter_client = None
         self._last_content_length = 0
         self._last_tool_call_state = None
@@ -388,62 +391,7 @@ class UIManager:
             self._resize_timer = None
 
     def _handle_send(self):
-        """Handle send button click with real API integration."""
-        if not self.components:
-            return
-
-        if self._is_generating:
-            logger.warning("Generation already in progress")
-            return
-
-        text = self.factory.get_send_text(self.components)
-        if not text.strip():
-            logger.info("No text to send")
-            return
-
-        try:
-
-            try:
-                context = bpy.context
-                from ...utils.history_manager import history_manager
-                current_chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
-                if current_chat_id:
-                    history_manager.clear_unsent_text(context, current_chat_id)
-            except Exception as e:
-                logger.debug(f"Could not clear unsent text: {e}")
-
-            self.factory.add_message_to_scrollview(self.components, text.strip(), is_ai_response=False)
-
-            self.factory.clear_send_text(self.components)
-
-            self._is_generating = True
-            self._is_scroll_locked_to_bottom = True
-            self._last_content_length = 0
-            self._last_tool_call_state = None
-            self._content_after_tool_call = False
-            self._current_component_start_index = 0
-            self._api_throttle_timer_pending = False
-            self._pending_response = None
-            self._thinking_content_shown = False
-            self._pending_thinking_content = ""
-            self.factory._set_send_button_mode(False)
-
-            view = self.factory.views.get(self.factory.current_view)
-            if view and hasattr(view, 'get_message_scrollview'):
-                message_scrollview = view.get_message_scrollview()
-                self._ensure_scroll_callback_setup(message_scrollview)
-
-            self._current_ai_component = self.factory.add_markdown_message_to_scrollview(self.components, "",
-                                                                                         is_ai_response=True)
-
-            self._start_real_api_generation(text.strip())
-
-            if self.state.target_area:
-                self.state.target_area.tag_redraw()
-
-        except Exception as e:
-            logger.error(f"Error in _handle_send: {e}")
-            self._reset_generation_state()
+        self.handle_message_send(self.factory.get_send_text(self.components))
 
     def _start_real_api_generation(self, prompt: str):
         """Start real API generation using the OpenRouter client."""
@@ -472,27 +420,30 @@ class UIManager:
                 self._handle_api_error("Please set your OpenRouter API key in settings")
                 return
 
-            # Local OpenAI-compatible servers may run without any key — the
-            # client resolves endpoint/auth from the provider config itself.
-            enhanced_openrouter_client.set_api_key(api_key or "")
-
-            selected_model = getattr(context.scene, 'kiln_model', LLMRequestBuilder.DEFAULT_MODEL)
-
-            logger.info(f"Using model: {selected_model}")
+            from ...operators.model_selector import selected_model
+            selected = selected_model()
+            if not selected:
+                self._handle_api_error("Choose a model first.")
+                return
 
             request = LLMRequestBuilder.build_openrouter_request(
                 context=context,
                 prompt=prompt,
-                model=selected_model
+                model=selected, mode=self.factory.views[ViewState.MAIN].mode
             )
 
+            self._conversation_tracking["chat"] = context.scene.kiln_current_chat_id
             self._openrouter_client = enhanced_openrouter_client
 
             success = enhanced_openrouter_client.send_prompt_request(
                 request_data=request,
                 on_progress=self._handle_api_progress,
                 on_complete=self._handle_api_complete,
-                on_error=self._handle_api_error
+                on_error=self._handle_api_error,
+                on_review=self.factory.views[ViewState.MAIN].show_review,
+                on_activity=self._handle_stream_activity,
+                on_reasoning=self.factory.views[ViewState.MAIN].receive_reasoning,
+                on_pause=self._pause_rounds,
             )
 
             if not success:
@@ -500,56 +451,32 @@ class UIManager:
                 self._handle_api_error("Failed to start generation")
                 return
 
-            logger.info(f"Started real API generation for prompt: '{prompt[:50]}...' using model: {selected_model}")
-
         except Exception as e:
             logger.error(f"Error starting real API generation: {e}")
             self._handle_api_error(f"Failed to start generation: {str(e)}")
 
+    def _pause_rounds(self, rounds, resume):
+        self._remove_thinking_placeholder()
+        self.factory.views[ViewState.MAIN].pause_rounds(rounds, resume)
+
+    def _handle_stream_activity(self, phase):
+        if not self._is_generating:
+            return
+        now = time.monotonic()
+        changed = self.stream_phase != phase
+        if changed:
+            logger.info(f"Model phase {phase} after {now - self.generation_started:.2f}s")
+        self.stream_phase = phase
+        self.last_stream_activity = now
+        if phase != "text" and self.state.target_area:
+            self.state.target_area.tag_redraw()
+
     def _handle_api_progress(self, response):
-        """Handle streaming progress updates from API with optimized throttling."""
-        try:
-            content_len = len(getattr(response, 'output_content', '') or '')
-            logger.debug(f"_handle_api_progress called: content_len={content_len}, timer_pending={self._api_throttle_timer_pending}")
-            
-            self._pending_response = response
-            
-            if self._api_throttle_timer_pending:
-                logger.debug("Timer already pending, storing response for next update")
-                return
-            
-            # Reduced throttling for smoother streaming - 30 FPS instead of 10 FPS
-            target_fps = 30.0
-            target_interval = 1.0 / target_fps
-            current_time = time.time()
-            time_since_last = current_time - self._api_throttle_last_update
-            
-            # Allow immediate updates for significant content changes
-            if content_len > self._last_content_length + 50:  # Significant new content
-                delay = 0.0
-                logger.debug("Significant content change, immediate update")
-            elif time_since_last >= target_interval:
-                delay = 0.0
-            else:
-                delay = target_interval - time_since_last
-            
-            try:
-                self._api_throttle_timer_pending = True
-                bpy.app.timers.register(self._do_api_progress_update, first_interval=delay)
-                logger.debug(f"Registered progress timer with delay={delay:.3f}")
-            except Exception as timer_error:
-                logger.error(f"Failed to register progress timer: {timer_error}")
-                self._api_throttle_timer_pending = False
-                # Fallback: process immediately if timer fails
-                try:
-                    self._do_api_progress_update()
-                except Exception as fallback_error:
-                    logger.error(f"Fallback progress update failed: {fallback_error}")
-        except Exception as e:
-            logger.error(f"Error in _handle_api_progress: {e}")
-            import traceback
-            logger.error(traceback.format_exc())
-    
+        # Turn dispatch already batches text once per Blender timer tick.
+        self.factory.views[ViewState.MAIN].end_reasoning()
+        self._pending_response = response
+        self._do_api_progress_update()
+
     def _do_api_progress_update(self):
         """Perform the actual UI update for API progress (called from timer)."""
         try:
@@ -601,18 +528,22 @@ class UIManager:
                             'name': tool_name,
                             'arguments': getattr(response, 'current_tool_arguments', '{}')
                         },
+                        'text_end': len(response.output_content),
                         'status': 'started'
                     }
                     self._track_tool_call(tool_call_data)
 
                     if call_id not in self._tool_start_blocks_created:
 
-                        status_block = self._get_tool_status_block(tool_name, "started")
+                        status_block = ("[Skipping step]" if getattr(response, "current_tool_skipped", False)
+                                        else self._get_tool_status_block(tool_name, "started"))
 
                         if status_block:
-                            status_component = self.factory.add_markdown_message_to_scrollview(
-                                self.components, status_block, is_ai_response=True
-                            )
+                            status_component = self._consume_thinking_placeholder(status_block)
+                            if status_component is None:
+                                status_component = self.factory.add_markdown_message_to_scrollview(
+                                    self.components, status_block, is_ai_response=True
+                                )
                             self._current_ai_component = status_component
 
                             self._active_tool_components[call_id] = status_component
@@ -633,7 +564,17 @@ class UIManager:
                     }
                     self._track_tool_response(tool_response_data)
 
-                    completion_block = self._get_tool_status_block(tool_name, "completed", success)
+                    view = self.factory.views[ViewState.MAIN]
+                    result = json.loads(tool_response_data["content"])
+                    if view.show_failure(result, self._active_tool_components.get(call_id)):
+                        self._cleanup_completed_tool_component(call_id)
+                        self._tool_completion_blocks_created.add(call_id)
+                        self._content_after_tool_call = True
+                        self._add_thinking_placeholder()
+                        self._selective_redraw()
+                        return
+                    detail = view.tool_detail(result)
+                    completion_block = detail or self._get_tool_status_block(tool_name, "completed", success)
                     if completion_block:
 
                         if self._update_tool_component(call_id, completion_block):
@@ -659,77 +600,15 @@ class UIManager:
 
                                 self._content_after_tool_call = True
 
-            if hasattr(response, 'current_search_status') and hasattr(response, 'current_search_query'):
-                search_status = getattr(response, 'current_search_status', None)
-                search_query = getattr(response, 'current_search_query', None)
+                if tool_status == "completed":
+                    self._add_thinking_placeholder()
 
-                if search_status == "started" and search_query:
-
-                    search_call_id = f"websearch_{hashlib.md5(search_query.encode()).hexdigest()[:8]}"
-
-                    web_search_tool_call = {
-                        'call_id': search_call_id,
-                        'function': {
-                            'name': 'web_search',
-                            'arguments': f'{{"query": "{search_query}"}}'
-                        },
-                        'status': 'started'
-                    }
-                    self._track_tool_call(web_search_tool_call)
-
-                    status_block = f"[Searching web: {search_query}]"
-                    status_component = self.factory.add_markdown_message_to_scrollview(
-                        self.components, status_block, is_ai_response=True
-                    )
-                    self._current_ai_component = status_component
-
-                elif search_status == "completed" and search_query:
-                    success = getattr(response, 'current_search_success', False)
-                    result_count = getattr(response, 'current_search_result_count', 0)
-
-                    if success and result_count > 0:
-                        status_block = f"[Found {result_count} results for: {search_query}]"
-
-                        ui_message = f"Found {result_count} results"
-                    elif success:
-                        status_block = f"[Web search completed: {search_query}]"
-                        ui_message = "Web search completed"
-                    else:
-                        status_block = f"[Web search failed: {search_query}]"
-                        ui_message = "Web search failed"
-
-                    status_component = self.factory.add_markdown_message_to_scrollview(
-                        self.components, status_block, is_ai_response=True
-                    )
-                    self._current_ai_component = status_component
-                    logger.info(f"Added web search completed status block: {status_block}")
-
-                    search_call_id = f"websearch_{hashlib.md5(search_query.encode()).hexdigest()[:8]}"
-
-                    web_search_response_data = {
-                        'call_id': search_call_id,
-                        'content': f'{{"status": "success", "result": "{ui_message}", "query": "{search_query}", "result_count": {result_count}}}',
-                        'success': success,
-                        'ui_message': ui_message,
-                        'tool_name': 'web_search'
-                    }
-
-                    self._track_tool_response(web_search_response_data)
-
-            has_content_attr = hasattr(response, 'output_content')
-            content_value = getattr(response, 'output_content', None)
-            content_preview = content_value[:100] if content_value else "None"
-            logger.info(f"Checking content: has_attr={has_content_attr}, content_truthy={bool(content_value)}, preview='{content_preview}'")
-            
-            # Check for thinking content (for models like Claude that support extended thinking)
-            thinking_content = getattr(response, 'thinking_content', None)
-            if thinking_content and not self._thinking_content_shown:
-                # Store thinking content to prepend to the main response
-                thinking_display = f"💭 *{thinking_content[:150]}...*\n\n" if len(thinking_content) > 150 else f"💭 *{thinking_content}*\n\n"
-                self._pending_thinking_content = thinking_display
-                self._thinking_content_shown = True
-                logger.debug(f"Stored thinking content to prepend: {thinking_display[:50]}...")
-            
+            if response.current_tool_status:
+                if self.state.target_area:
+                    self.state.target_area.tag_redraw()
+                return
+            has_content_attr = True
+            content_value = response.output_content
             if has_content_attr and content_value:
                 full_content = content_value
                 content_len = len(full_content)
@@ -746,12 +625,15 @@ class UIManager:
                     component_content = full_content[self._current_component_start_index:].lstrip()
                     
                     if component_content:
-                        self._current_ai_component = self.factory.add_markdown_message_to_scrollview(
-                            self.components, component_content, is_ai_response=True
-                        )
+                        target_component = self._consume_thinking_placeholder(component_content)
+                        if target_component is None:
+                            target_component = self.factory.add_markdown_message_to_scrollview(
+                                self.components, component_content, is_ai_response=True
+                            )
+                        self._current_ai_component = target_component
                         self._last_content_length = len(full_content)
                         self._content_after_tool_call = False
-                        logger.info(f"Created new message for post-tool-call content: '{component_content[:50]}...'")
+                        logger.info(f"Showed post-tool-call content")
                     else:
                         logger.debug("No new content for post-tool-call, resetting flag")
                         self._content_after_tool_call = False
@@ -766,7 +648,7 @@ class UIManager:
                     display_content = self._pending_thinking_content + component_content if self._pending_thinking_content else component_content
 
                     logger.info(
-                        f"Updating component: '{display_content[:80]}...' (len={len(display_content)})")
+                        f"Updating component (len={len(display_content)})")
 
                     if hasattr(self._current_ai_component, 'set_markdown'):
                         self._current_ai_component.set_markdown(display_content)
@@ -775,6 +657,7 @@ class UIManager:
                         self._current_ai_component.set_message(display_content)
                         logger.info("set_message called successfully")
 
+                    self._ai_component_is_placeholder = False
                     self._last_content_length = content_len
                     logger.info(f"Updated _last_content_length to {content_len}")
 
@@ -786,7 +669,7 @@ class UIManager:
                         self.components, display_content, is_ai_response=True
                     )
                     self._last_content_length = content_len
-                    logger.info(f"Created initial AI message component: '{display_content[:50]}...' (len={content_len})")
+                    logger.info(f"Created initial AI message component (len={content_len})")
                 else:
                     logger.info(f"No update: has_component={self._current_ai_component is not None}, len={content_len}, last={self._last_content_length}")
 
@@ -820,7 +703,7 @@ class UIManager:
                     self.state.target_area.tag_redraw()
                     logger.debug("Triggered area redraw")
                 else:
-                    logger.warning("No target_area for redraw!")
+                    logger.debug("No target area for redraw")
             else:
                 logger.warning(f"No content to process: has_attr={has_content_attr}, content_truthy={bool(content_value)}")
 
@@ -837,202 +720,11 @@ class UIManager:
         return None
 
     def _handle_api_complete(self, response):
-        """Handle API completion."""
-        logger.info(f"API complete called. Content length: {len(getattr(response, 'output_content', '') or '')}")
-
-        def complete_generation():
-            try:
-                import bpy
-                
-                # Reset retry counter on successful completion
-                self._api_error_retry_count = 0
-                self._api_error_last_prompt = None
-
-                if hasattr(response, '_completion_processed') and response._completion_processed:
-                    logger.debug("Completion already processed for this response, skipping duplicate")
-                    return None
-
-                response._completion_processed = True
-                logger.info("Processing completion...")
-
-                self._is_generating = False
-                self.factory._set_send_button_mode(True)
-
-                if hasattr(response, 'output_content') and response.output_content:
-                    final_full_content = response.output_content
-
-                    self._track_assistant_message(
-                        getattr(response, 'message_id', None) or f"msg_{int(time.time() * 1000)}",
-                        final_full_content
-                    )
-
-                    if self._current_ai_component:
-                        component_final_content = final_full_content[self._current_component_start_index:]
-                        if self._current_component_start_index > 0:
-                            component_final_content = component_final_content.lstrip()
-
-                        current_content = ""
-                        if hasattr(self._current_ai_component, 'get_message'):
-                            current_content = self._current_ai_component.get_message()
-                        elif hasattr(self._current_ai_component, 'markdown_text'):
-                            current_content = self._current_ai_component.markdown_text
-
-                        if current_content != component_final_content:
-                            logger.info(
-                                f"Finalizing existing AI component with complete content: '{component_final_content[:50]}...'")
-                            if hasattr(self._current_ai_component, 'set_markdown'):
-                                self._current_ai_component.set_markdown(component_final_content)
-                            else:
-                                self._current_ai_component.set_message(component_final_content)
-                        else:
-                            logger.info("Existing AI component already has complete content, no update needed")
-
-                        if hasattr(self._current_ai_component, 'auto_resize_to_content'):
-                            view = self.factory.views.get(self.factory.current_view)
-                            if view and hasattr(view, 'get_message_scrollview'):
-                                message_scrollview = view.get_message_scrollview()
-                                if message_scrollview:
-
-                                    scaled_padding = CoordinateSystem.scale_int(40)
-                                    max_width = message_scrollview.bounds.width - scaled_padding
-                                    if message_scrollview.show_scrollbars:
-                                        max_width -= message_scrollview.scrollbar_width
-
-                                    old_height = self._current_ai_component.bounds.height
-                                    self._current_ai_component.auto_resize_to_content(max_width)
-                                    new_height = self._current_ai_component.bounds.height
-
-                                    self._adjust_layout_for_height_change(
-                                        message_scrollview, self._current_ai_component,
-                                        old_height, new_height
-                                    )
-
-
-                    elif not self._current_ai_component and len(final_full_content) > self._last_content_length:
-                        new_content = final_full_content[self._last_content_length:].strip()
-                        if new_content:
-                            logger.info(
-                                f"No existing AI component, creating new message for final content: '{new_content[:50]}...'")
-
-                            if self._content_after_tool_call:
-
-                                final_component = self.factory.add_markdown_message_to_scrollview(
-                                    self.components, new_content, is_ai_response=True
-                                )
-
-                                if hasattr(final_component, 'auto_resize_to_content'):
-                                    view = self.factory.views.get(self.factory.current_view)
-                                    if view and hasattr(view, 'get_message_scrollview'):
-                                        message_scrollview = view.get_message_scrollview()
-                                        if message_scrollview:
-
-                                            scaled_padding = CoordinateSystem.scale_int(40)
-                                            max_width = message_scrollview.bounds.width - scaled_padding
-                                            if message_scrollview.show_scrollbars:
-                                                max_width -= message_scrollview.scrollbar_width
-
-                                            old_height = final_component.bounds.height
-                                            final_component.auto_resize_to_content(max_width)
-                                            new_height = final_component.bounds.height
-                                            self._adjust_layout_for_height_change(
-                                                message_scrollview, final_component,
-                                                old_height, new_height
-                                            )
-
-                                logger.info("Added final message component")
-                            else:
-                                logger.info(
-                                    "No current AI component and not in post-tool-call mode, content may have been lost")
-                        else:
-                            logger.debug("No new content in final completion")
-                else:
-
-                    self._track_assistant_message(
-                        getattr(response, 'message_id', None) or f"msg_{int(time.time() * 1000)}",
-                        ""
-                    )
-
-                if not self._conversation_tracking.get('conversation_saved', False):
-                    self._save_conversation_to_history()
-                else:
-                    logger.debug("Conversation already saved to history, skipping duplicate save")
-
-                if hasattr(response, 'usage_info') and response.usage_info:
-                    context = bpy.context
-                    usage = response.usage_info
-                    current = usage.get('current_usage', 0)
-                    limit = usage.get('limit', 0)
-                    context.window_manager.kiln_current_usage = current
-                    context.window_manager.kiln_usage_limit = limit
-                    logger.debug(f"Updated usage info: {current}/{limit}")
-
-                self._reset_generation_state()
-
-                if self.state.target_area:
-                    self.state.target_area.tag_redraw()
-
-                if response.success:
-                    logger.info("API generation completed successfully")
-                else:
-                    error = getattr(response, 'error', 'Generation failed')
-                    logger.error(f"API generation failed: {error}")
-
-            except Exception as e:
-                logger.error(f"Error in API completion: {e}")
-
-                if self._conversation_tracking and not self._conversation_tracking['conversation_saved']:
-                    try:
-                        user_message = self._conversation_tracking.get('user_message')
-                        if user_message:
-                            import bpy
-                            context = bpy.context
-                            from ...utils.history_manager import history_manager
-                            history_manager.add_message(context, "user", user_message)
-                            logger.info(f"✓ Saved USER message on completion error: '{user_message[:50]}...'")
-                        final_content = self._conversation_tracking.get('final_content')
-                        tool_calls = self._conversation_tracking.get('tool_calls', [])
-                        if final_content or tool_calls:
-                            openai_tool_calls = None
-                            if tool_calls:
-                                sorted_tool_calls = sorted(tool_calls, key=lambda x: x.get('call_id', ''))
-                                openai_tool_calls = []
-                                for tool_call in sorted_tool_calls:
-                                    openai_tool_calls.append({
-                                        "id": tool_call.get('call_id', f"call_{len(openai_tool_calls)}"),
-                                        "type": "function",
-                                        "function": {
-                                            "name": tool_call.get('function', {}).get('name', 'unknown'),
-                                            "arguments": tool_call.get('function', {}).get('arguments', '{}')
-                                        }
-                                    })
-                            history_manager.add_message(
-                                context,
-                                "assistant",
-                                final_content or "",
-                                tool_calls=openai_tool_calls
-                            )
-                            logger.info(
-                                f"✓ Saved partial ASSISTANT message on completion error: '{(final_content or '')[:50]}...' with {len(tool_calls)} tool calls")
-                        tool_responses = self._conversation_tracking.get('tool_responses', [])
-                        if tool_responses:
-                            sorted_tool_responses = sorted(tool_responses, key=lambda x: x.get('call_id', ''))
-                            for tool_response in sorted_tool_responses:
-                                simple_response_text = tool_response.get("ui_message") or tool_response.get("content",
-                                                                                                            "Tool response")
-                                history_manager.add_message(
-                                    context,
-                                    "tool",
-                                    simple_response_text,
-                                    tool_call_id=tool_response.get("call_id")
-                                )
-                                logger.debug(
-                                    f"✓ Saved TOOL response on completion error for call_id: {tool_response.get('call_id')}")
-                    except Exception as save_error:
-                        logger.error(f"Failed to save conversation data on completion error: {str(save_error)}")
-                self._reset_generation_state()
-            return None
-
-        bpy.app.timers.register(complete_generation, first_interval=0.0)
+        try:
+            self._track_assistant_message(response.message_id, response.output_content)
+            self._save_conversation_to_history()
+        finally:
+            self._reset_generation_state()
 
     def _handle_user_scroll(self, is_at_bottom: bool):
         """Handle user scroll events during streaming.
@@ -1091,210 +783,142 @@ class UIManager:
         message_scrollview._update_content_bounds()
         self._scroll_to_bottom_if_locked(message_scrollview)
 
-    def _handle_api_error(self, error):
-        """Handle API errors with improved error display and suggestions."""
+    def _get_message_scrollview(self):
+        """Get the message scrollview for the current view, if any."""
+        try:
+            view = self.factory.views.get(self.factory.current_view)
+            if view and hasattr(view, 'get_message_scrollview'):
+                return view.get_message_scrollview()
+        except Exception as e:
+            logger.debug(f"Could not resolve message scrollview: {e}")
+        return None
 
-        def handle_error():
-            try:
-                import bpy
-                import time
+    def _is_raw_thinking_placeholder(self, component) -> bool:
+        """True if the component is the still-untouched 'Thinking' status pill."""
+        return (component is not None and
+                getattr(self, '_ai_component_is_placeholder', False) and
+                getattr(component, 'markdown_text', None) == self._thinking_placeholder_markdown)
 
-                logger.error(f"API error: {error}")
-                
-                # Check if error is retryable and we haven't exceeded retry limit
-                retryable = False
-                retry_delay = 1.0
-                error_str = str(error).lower()
-                
-                if ("timeout" in error_str or "connection" in error_str or 
-                    "failed to connect" in error_str or "network" in error_str):
-                    retryable = True
-                    retry_delay = 2.0 ** self._api_error_retry_count  # Exponential backoff
-                elif ("rate" in error_str or "429" in error_str or "too many" in error_str):
-                    retryable = True
-                    retry_delay = 30.0  # Rate limit: wait 30 seconds
-                elif ("503" in error_str or "502" in error_str or "500" in error_str):
-                    retryable = True
-                    retry_delay = 5.0  # Server error: wait 5 seconds
-                
-                # Attempt automatic retry if retryable and within limit
-                if retryable and self._api_error_retry_count < 3 and self._last_sent_prompt:
-                    self._api_error_retry_count += 1
-                    attempt_msg = f"⚡ **Retrying** (attempt {self._api_error_retry_count}/3) after {int(retry_delay)}s..."
-                    
-                    if self.components:
-                        self.factory.add_error_message_to_scrollview(self.components, attempt_msg)
-                    
-                    logger.info(f"Scheduling retry {self._api_error_retry_count}/3 after {retry_delay}s")
-                    
-                    def retry_request():
-                        """Attempt to resend the request."""
-                        try:
-                            if self._is_generating:
-                                logger.info(f"Retrying generation with prompt: '{self._last_sent_prompt[:50]}...'")
-                                self._start_real_api_generation(self._last_sent_prompt)
-                        except Exception as retry_error:
-                            logger.error(f"Retry failed: {retry_error}")
-                            # Fall through to normal error handling
-                            self._handle_api_error(retry_error)
-                        return None
-                    
-                    try:
-                        bpy.app.timers.register(retry_request, first_interval=retry_delay)
-                    except Exception as timer_error:
-                        logger.error(f"Failed to schedule retry: {timer_error}")
-                    
-                    return None
-
-                if self._conversation_tracking and not self._conversation_tracking['conversation_saved']:
-                    try:
-
-                        user_message = self._conversation_tracking.get('user_message')
-                        if user_message:
-                            import bpy
-                            context = bpy.context
-                            from ...utils.history_manager import history_manager
-                            history_manager.add_message(context, "user", user_message)
-                            logger.info(f"✓ Saved USER message on error: '{user_message[:50]}...'")
-
-                        final_content = self._conversation_tracking.get('final_content')
-                        tool_calls = self._conversation_tracking.get('tool_calls', [])
-                        if final_content or tool_calls:
-
-                            openai_tool_calls = None
-                            if tool_calls:
-                                sorted_tool_calls = sorted(tool_calls, key=lambda x: x.get('call_id', ''))
-                                openai_tool_calls = []
-                                for tool_call in sorted_tool_calls:
-                                    openai_tool_calls.append({
-                                        "id": tool_call.get('call_id', f"call_{len(openai_tool_calls)}"),
-                                        "type": "function",
-                                        "function": {
-                                            "name": tool_call.get('function', {}).get('name', 'unknown'),
-                                            "arguments": tool_call.get('function', {}).get('arguments', '{}')
-                                        }
-                                    })
-
-                            history_manager.add_message(
-                                context,
-                                "assistant",
-                                final_content or "",
-                                tool_calls=openai_tool_calls
-                            )
-                            logger.info(
-                                f"✓ Saved partial ASSISTANT message on error: '{(final_content or '')[:50]}...' with {len(tool_calls)} tool calls")
-
-                        tool_responses = self._conversation_tracking.get('tool_responses', [])
-                        if tool_responses:
-                            sorted_tool_responses = sorted(tool_responses, key=lambda x: x.get('call_id', ''))
-                            for tool_response in sorted_tool_responses:
-                                simple_response_text = tool_response.get("ui_message") or tool_response.get("content",
-                                                                                                            "Tool response")
-                                history_manager.add_message(
-                                    context,
-                                    "tool",
-                                    simple_response_text,
-                                    tool_call_id=tool_response.get("call_id")
-                                )
-                                logger.debug(
-                                    f"✓ Saved TOOL response on error for call_id: {tool_response.get('call_id')}")
-
-                    except Exception as save_error:
-                        logger.error(f"Failed to save conversation data on error: {str(save_error)}")
-
-                error_data = None
-                if hasattr(self, 'api_client') and self.api_client and self.api_client.response:
-                    if hasattr(self.api_client.response, 'error_code'):
-                        error_data = {
-                            'code': getattr(self.api_client.response, 'error_code', 'UNKNOWN'),
-                            'user_message': str(error),
-                            'retryable': getattr(self.api_client.response, 'error_retryable', True),
-                            'technical_info': getattr(self.api_client.response, 'technical_info', '')
-                        }
-
-                if not error_data:
-                    error_data = str(error)
-
-                from ...utils.error_utils import create_error_context
-                from ...utils.error_explanations import categorize_error, get_error_explanation
-                
-                # Categorize the error and get user-friendly explanation
-                error_category = categorize_error(str(error))
-                explanation = get_error_explanation(error_category, str(error)[:200], self._api_error_retry_count)
-                error_content = explanation['formatted']
-                
-                error_context = create_error_context(error_data)
-
-                if self.components:
-
-                    self.factory.add_error_message_to_scrollview(self.components, error_content)
-
-                    try:
-                        import bpy
-                        context = bpy.context
-                        from ...utils.history_manager import history_manager
-                        history_manager.add_error_message(context, error_content)
-                        logger.debug("Saved error message to chat history")
-                    except Exception as e:
-                        logger.warning(f"Failed to save error message to history: {str(e)}")
-                else:
-
-                    if self._current_ai_component:
-                        if hasattr(self._current_ai_component, 'set_markdown'):
-                            self._current_ai_component.set_markdown(error_content)
-                        else:
-                            self._current_ai_component.set_message(error_content)
-
-                self._reset_generation_state()
-
-                if self.state.target_area:
-                    self.state.target_area.tag_redraw()
-
-                logger.debug(f"Error details - Category: {error_category}, Severity: {error_context.get('severity')}, "
-                             f"Retryable: {error_context.get('retryable')}")
-
-            except Exception as e:
-                logger.error(f"Error handling API error: {e}")
-
-                fallback_content = f"❌ **Error:** {error}"
-
-                if self.components and not hasattr(e, '_fallback_handled'):
-
-                    e._fallback_handled = True
-
-                    try:
-                        self.factory.add_error_message_to_scrollview(self.components, fallback_content)
-                    except:
-
-                        if self._current_ai_component:
-                            if hasattr(self._current_ai_component, 'set_markdown'):
-                                self._current_ai_component.set_markdown(fallback_content)
-                            else:
-                                self._current_ai_component.set_message(fallback_content)
-                elif self._current_ai_component and not hasattr(e, '_fallback_handled'):
-
-                    e._fallback_handled = True
-                    if hasattr(self._current_ai_component, 'set_markdown'):
-                        self._current_ai_component.set_markdown(fallback_content)
-                    else:
-                        self._current_ai_component.set_message(fallback_content)
-
-                if not hasattr(e, '_reset_done'):
-                    e._reset_done = True
-                    self._reset_generation_state()
-                    if self.state.target_area:
-                        self.state.target_area.tag_redraw()
-
+    def _add_thinking_placeholder(self):
+        """Show an animated 'Thinking' status pill while waiting for new AI content."""
+        if not self._is_generating or not self.components:
+            return None
+        if self._is_raw_thinking_placeholder(self._current_ai_component):
+            return self._current_ai_component
+        try:
+            placeholder = self.factory.add_markdown_message_to_scrollview(
+                self.components, self._thinking_placeholder_markdown, is_ai_response=True
+            )
+            if placeholder:
+                self._current_ai_component = placeholder
+                self._ai_component_is_placeholder = True
+                self._current_component_start_index = self._last_content_length
+                logger.debug("Added thinking placeholder")
+            return placeholder
+        except Exception as e:
+            logger.error(f"Error adding thinking placeholder: {e}")
             return None
 
-        bpy.app.timers.register(handle_error, first_interval=0.0)
+    def _consume_thinking_placeholder(self, status_block: str):
+        """Replace the raw thinking pill with a status block in-place.
+
+        Returns the reused component, or None when there is no raw placeholder
+        to reuse (callers should then create a fresh component).
+        """
+        if not self._is_raw_thinking_placeholder(self._current_ai_component):
+            return None
+        try:
+            component = self._current_ai_component
+            component.set_markdown(status_block)
+            self._ai_component_is_placeholder = False
+
+            message_scrollview = self._get_message_scrollview()
+            if message_scrollview:
+                scaled_padding = CoordinateSystem.scale_int(40)
+                max_width = message_scrollview.bounds.width - scaled_padding
+                if message_scrollview.show_scrollbars:
+                    max_width -= message_scrollview.scrollbar_width
+
+                old_height = component.bounds.height
+                component.auto_resize_to_content(max_width)
+                new_height = component.bounds.height
+
+                self._adjust_layout_for_height_change(message_scrollview, component, old_height, new_height)
+                message_scrollview._update_content_bounds()
+                self._scroll_to_bottom_if_locked(message_scrollview)
+
+            logger.debug(f"Reused thinking placeholder for status: '{status_block}'")
+            return component
+        except Exception as e:
+            logger.error(f"Error reusing thinking placeholder: {e}")
+            return None
+
+    def _remove_thinking_placeholder(self):
+        """Remove an untouched 'Thinking' pill (generation ended without text) and reflow."""
+        component = self._current_ai_component
+        if not self._is_raw_thinking_placeholder(component):
+            return
+        try:
+            message_scrollview = self._get_message_scrollview()
+            if not message_scrollview or component not in message_scrollview.children:
+                return
+
+            removed_y = component.bounds.y
+            next_older_y = None
+            for child in message_scrollview.children:
+                if child is not component and child.bounds.y > removed_y:
+                    if next_older_y is None or child.bounds.y < next_older_y:
+                        next_older_y = child.bounds.y
+
+            message_scrollview.children.remove(component)
+
+            if next_older_y is not None:
+                delta = next_older_y - removed_y
+                for child in message_scrollview.children:
+                    if child.bounds.y > removed_y:
+                        child.bounds.y -= delta
+
+            message_scrollview._update_content_bounds()
+            self._scroll_to_bottom_if_locked(message_scrollview)
+
+            try:
+                if hasattr(component, 'cleanup'):
+                    component.cleanup()
+            except Exception:
+                pass
+
+            logger.debug("Removed stale thinking placeholder")
+        except Exception as e:
+            logger.error(f"Error removing thinking placeholder: {e}")
+
+    def _handle_api_error(self, error):
+        # Never replay the original prompt after a tool may have changed Blender.
+        try:
+            if self._conversation_tracking.get("user_message"):
+                self._save_conversation_to_history()
+            if self.components:
+                self.factory.add_error_message_to_scrollview(self.components, str(error))
+                widget = self.components.get("text_input")
+                if (widget and not widget.get_text() and self._last_sent_prompt
+                        and not self._conversation_tracking["tool_responses"]):
+                    widget.set_text(self._last_sent_prompt)
+        finally:
+            self._reset_generation_state()
 
     def _reset_generation_state(self):
         """Reset UI state after generation completion or error."""
+        view = self.factory.views[ViewState.MAIN]
+        view.close_review()
+        view.clear_pause()
+        view.end_reasoning()
+        for call_id in self._active_tool_components:
+            self._update_tool_component(call_id, "[❌ Stopped]")
         self._is_generating = False
         self._last_content_length = 0
         self._last_tool_call_state = None
         self._content_after_tool_call = False
+        self._remove_thinking_placeholder()
+        self._ai_component_is_placeholder = False
         self._current_ai_component = None
         self._openrouter_client = None
         
@@ -1339,7 +963,7 @@ class UIManager:
 
             self._reset_generation_state()
 
-        self._cleanup_websocket_connection()
+        self._cleanup_openrouter_connection()
 
         if self.components:
             self.components.clear()
@@ -1352,6 +976,8 @@ class UIManager:
         """Start tracking a new conversation turn."""
         self._conversation_tracking = {
             'user_message': user_prompt,
+            'scene': bpy.context.scene,
+            'chat': bpy.context.scene.kiln_current_chat_id,
             'assistant_message_id': None,
             'tool_calls': [],
             'tool_responses': [],
@@ -1363,7 +989,6 @@ class UIManager:
         self._tool_start_blocks_created.clear()
 
         self._active_tool_components.clear()
-        logger.info(f"Started conversation tracking for: '{user_prompt[:50]}...'")
 
     def _reset_conversation_tracking(self):
         """Reset conversation tracking state."""
@@ -1415,109 +1040,41 @@ class UIManager:
         logger.debug(f"Tracked tool response for call_id: {call_id}")
 
     def _save_conversation_to_history(self):
-        """Save the complete conversation turn to history with perfect ordering."""
-        if self._conversation_tracking['conversation_saved']:
-            logger.debug("Conversation already saved to history")
+        from ...utils.history_manager import history_manager
+        tracking = self._conversation_tracking
+        if tracking.get("scene") != bpy.context.scene or tracking.get("chat") != bpy.context.scene.kiln_current_chat_id:
             return
-
-        try:
-            import bpy
-            context = bpy.context
-
-            from ...utils.history_manager import history_manager
-
-            user_message = self._conversation_tracking['user_message']
-            if user_message:
-                history_manager.add_message(context, "user", user_message)
-                logger.info(f"✓ Saved USER message: '{user_message[:50]}...'")
-
-            final_content = self._conversation_tracking['final_content']
-            assistant_message_id = self._conversation_tracking['assistant_message_id']
-            tool_calls = self._conversation_tracking['tool_calls']
-
-            if final_content or tool_calls:
-
-                openai_tool_calls = None
-                if tool_calls:
-
-                    sorted_tool_calls = sorted(tool_calls, key=lambda x: x.get('call_id', ''))
-                    openai_tool_calls = []
-                    for tool_call in sorted_tool_calls:
-                        openai_tool_calls.append({
-                            "id": tool_call.get('call_id', f"call_{len(openai_tool_calls)}"),
-                            "type": "function",
-                            "function": {
-                                "name": tool_call.get('function', {}).get('name', 'unknown'),
-                                "arguments": tool_call.get('function', {}).get('arguments', '{}')
-                            }
-                        })
-
-                history_manager.add_message(
-                    context,
-                    "assistant",
-                    final_content or "",
-                    tool_calls=openai_tool_calls
-                )
-                logger.info(
-                    f"✓ Saved ASSISTANT message: '{(final_content or '')[:50]}...' with {len(tool_calls) if tool_calls else 0} tool calls")
-
-            if self._conversation_tracking['tool_responses']:
-
-                sorted_tool_responses = sorted(
-                    self._conversation_tracking['tool_responses'],
-                    key=lambda x: x.get('call_id', '')
-                )
-                for tool_response in sorted_tool_responses:
-                    simple_response_text = tool_response.get("ui_message") or tool_response.get("content",
-                                                                                                "Tool response")
-
-                    history_manager.add_message(
-                        context,
-                        "tool",
-                        simple_response_text,
-                        tool_call_id=tool_response.get("call_id")
-                    )
-                    logger.debug(
-                        f"✓ Saved TOOL response for call_id: {tool_response.get('call_id')} as simple text: '{simple_response_text}'")
-
-            if self._conversation_tracking['tool_responses']:
-                for tool_response in sorted_tool_responses:
-
-                    if 'image_data' in tool_response and tool_response['image_data']:
-                        image_data_info = tool_response['image_data']
-                        data_uri = image_data_info.get('data_uri')
-                        message_text = image_data_info.get('message_text')
-                        call_id = tool_response.get('call_id')
-
-                        if data_uri and message_text and call_id:
-
-                            success = history_manager.add_message_after_tool_response(
-                                context,
-                                "user",
-                                message_text,
-                                call_id,
-                                image_data=data_uri
-                            )
-
-                            if success:
-
-                                pass
-                            else:
-                                logger.warning(f"Failed to create image message after tool response {call_id}")
-
-            self._conversation_tracking['conversation_saved'] = True
-
-            msg_count = (1 if user_message else 0) + (1 if final_content or tool_calls else 0) + len(
-                self._conversation_tracking['tool_responses'])
-
-        except Exception as e:
-            logger.error(f"❌ Failed to save conversation to history: {str(e)}")
-            import traceback
-            logger.error(traceback.format_exc())
+        if tracking["conversation_saved"] or not tracking["user_message"]:
+            return
+        tracking["conversation_saved"] = True
+        context = bpy.context
+        records = [dict(role="user", content=tracking["user_message"])]
+        responses = {r["call_id"]: r for r in tracking["tool_responses"]}
+        text = tracking["final_content"] or ""
+        offset = 0
+        for call in tracking["tool_calls"]:
+            key = call["call_id"]
+            if key not in responses:
+                continue
+            end = call.get("text_end", offset)
+            records.append(dict(role="assistant", content=text[offset:end].strip(), tool_calls=[
+                {"id": key, "type": "function", "function": call["function"]}]))
+            records.append(dict(role="tool", content=responses[key]["content"], tool_call_id=key))
+            offset = end
+        if text[offset:].strip():
+            records.append(dict(role="assistant", content=text[offset:].strip()))
+        if not history_manager.add_messages(context, records):
+            self.factory.add_error_message_to_scrollview(self.components, "Could not save this turn to chat history.")
 
     def handle_message_send(self, text: str):
         """Shared function for handling message sending from both send button and Enter key."""
         if text.strip():
+            from ...operators.model_selector import selected_model, show_models
+            if not selected_model():
+                if self.components.get("text_input"):
+                    self.components["text_input"].set_text(text)
+                show_models()
+                return
             self._handle_send_with_text(text.strip())
 
     def _handle_send_with_text(self, text: str):
@@ -1541,12 +1098,20 @@ class UIManager:
                 logger.debug(f"Could not clear unsent text: {e}")
 
             self.factory.add_message_to_scrollview(self.components, text, is_ai_response=False)
+            self.factory.clear_send_text(self.components)
 
+            self.generation_started = self.last_stream_activity = time.monotonic()
+            self.stream_phase = "preparing"
             self._is_generating = True
             self._is_scroll_locked_to_bottom = True
             self._last_content_length = 0
             self._last_tool_call_state = None
             self._content_after_tool_call = False
+            self._current_component_start_index = 0
+            self._api_throttle_timer_pending = False
+            self._pending_response = None
+            self._thinking_content_shown = False
+            self._pending_thinking_content = ""
             self.factory._set_send_button_mode(False)
 
             view = self.factory.views.get(self.factory.current_view)
@@ -1554,8 +1119,10 @@ class UIManager:
                 message_scrollview = view.get_message_scrollview()
                 self._ensure_scroll_callback_setup(message_scrollview)
 
-            self._current_ai_component = self.factory.add_markdown_message_to_scrollview(self.components, "",
+            self._current_ai_component = self.factory.add_markdown_message_to_scrollview(self.components,
+                                                                                         self._thinking_placeholder_markdown,
                                                                                          is_ai_response=True)
+            self._ai_component_is_placeholder = self._current_ai_component is not None
 
             self._start_real_api_generation(text)
 
@@ -1569,30 +1136,20 @@ class UIManager:
     def _handle_add(self):
         """Handle add button click - start a new chat session."""
         try:
+            if self._is_generating:
+                self.factory._handle_stop_generation()
             logger.info("Add button clicked - starting new chat session")
 
             self._reset_generation_state()
 
-            message_scrollview = None
-            try:
-                current_view = self.factory.get_current_view()
-                if current_view and hasattr(current_view, 'get_message_scrollview'):
-                    message_scrollview = current_view.get_message_scrollview()
-                    if message_scrollview:
-                        message_scrollview.children.clear()
-                        message_scrollview._update_content_bounds()
-                        logger.info("Cleared message scrollview UI")
-            except Exception as e:
-                logger.error(f"Error clearing message scrollview: {e}")
-
-            try:
-                context = bpy.context
-
-                from ...utils.history_manager import history_manager
-                new_chat_id = history_manager.create_new_chat(context)
-
-            except Exception as e:
-                logger.error(f"Failed to start new chat: {str(e)}")
+            from ...utils.history_manager import history_manager
+            history_manager.create_new_chat(bpy.context)
+            main = self.factory.views[ViewState.MAIN]
+            scroll = main.get_message_scrollview()
+            if scroll:
+                scroll.clear_children()
+                main.clear_send_text()
+                main._show_empty_chat_message(scroll)
 
             try:
                 context = bpy.context
@@ -1616,38 +1173,23 @@ class UIManager:
 
     def _handle_history(self):
         """Handle history button click."""
+        if self._is_generating:
+            self.factory._handle_stop_generation()
         logger.info("History button clicked")
 
         self.factory.switch_to_view(ViewState.HISTORY)
 
     def _handle_settings(self):
         """Handle settings button click."""
+        if self._is_generating:
+            self.factory._handle_stop_generation()
         logger.info("Settings button clicked")
 
         self.factory.switch_to_view(ViewState.SETTINGS)
 
-    def _handle_model_change(self, selected_model: str):
-        """Handle model dropdown change."""
-        logger.info(f"Model changed to: {selected_model}")
-
-        try:
-
-            context = bpy.context
-
-            model_mapping = {
-                "Claude Sonnet 4.5": "anthropic/claude-sonnet-4.5",
-                "GPT 5": "openai/gpt-5",
-                "GPT 5 Mini": "openai/gpt-5-mini"
-            }
-
-            internal_model = model_mapping.get(selected_model, selected_model.lower().replace(" ", "-"))
-
-            context.scene.kiln_model = internal_model
-
-            logger.info(f"Updated unified model to: {internal_model}")
-
-        except Exception as e:
-            logger.error(f"Error updating model selection: {e}")
+    def _handle_model_change(self, selected_model):
+        from ...operators.model_selector import choose
+        choose(selected_model)
 
     def enable_overlay(self, target_area=None):
         """Enable the custom overlay."""
@@ -1741,6 +1283,8 @@ class UIManager:
             return
 
         logger.info("Disabling UI overlay")
+        if self._is_generating:
+            self.factory._handle_stop_generation()
 
         try:
             ui_state_manager.clear_ui_state(bpy.context)
@@ -1869,8 +1413,11 @@ class UIManager:
                     return
 
             bg_bounds = Bounds(0, 0, region.width, region.height)
-            bg_color = Colors.Panel
-            self.renderer.draw_rect(bg_bounds, bg_color)
+            from .components.chat_controls import PANEL
+            self.renderer.draw_rect(bg_bounds, PANEL)
+            view = self.factory.views[self.factory.current_view]
+            if hasattr(view, "draw_panel") and view.components:
+                view.draw_panel(self.renderer, region.width, region.height, self)
 
             visible_components = [c for c in self.state.components if c.is_visible()]
 
@@ -1879,20 +1426,9 @@ class UIManager:
                 self._draw_error_message(region)
                 return
 
-            has_animations = False
-
             for component in visible_components:
                 try:
                     component.render(self.renderer)
-
-                    if hasattr(component, 'elements'):
-                        for element in component.elements:
-                            if hasattr(element, 'is_animated') and element.is_animated:
-                                has_animations = True
-                                break
-
-                    if hasattr(component, 'is_animated') and component.is_animated:
-                        has_animations = True
                 except Exception as e:
                     logger.error(f"Error rendering component {type(component).__name__}: {e}")
                     continue
@@ -1900,7 +1436,7 @@ class UIManager:
             if self.state.focused_component and isinstance(self.state.focused_component, TextInput):
                 self._schedule_cursor_redraw()
 
-            if has_animations:
+            if self._check_for_active_animations():
                 self._schedule_animation_redraw()
 
         except Exception as e:
@@ -1934,20 +1470,11 @@ class UIManager:
             logger.error(f"Error drawing error message: {e}")
 
     def _schedule_animation_redraw(self):
-        """Schedule redraw for animations - OPTIMIZED."""
-        import time
-        current_time = time.time()
-
-        animation_interval = self.performance_config.get_animation_interval()
-
-        if not hasattr(self, '_animation_timer'):
-
-            has_active_animations = self._check_for_active_animations()
-            if has_active_animations:
-                self._animation_timer = bpy.app.timers.register(
-                    lambda: self._animation_redraw_callback(),
-                    first_interval=animation_interval
-                )
+        """Keep one repeating timer for the whole animation, including long turns."""
+        if not hasattr(self, "_animation_timer"):
+            callback = self._animation_redraw_callback
+            bpy.app.timers.register(callback, first_interval=self.performance_config.get_animation_interval())
+            self._animation_timer = callback
 
     def _check_for_active_animations(self) -> bool:
         """Check if there are actually active animations before scheduling timer."""
@@ -1967,36 +1494,31 @@ class UIManager:
                 if hasattr(component, 'is_animated') and component.is_animated:
                     return True
 
+                for child in getattr(component, 'children', []):
+                    if not getattr(child, 'visible', True):
+                        continue
+                    for element in getattr(child, 'elements', []):
+                        if hasattr(element, 'is_animated') and element.is_animated:
+                            return True
+                    if getattr(child, 'is_animated', False):
+                        return True
+
             return False
         except Exception:
             return False
 
     def _animation_redraw_callback(self):
-        """Timer callback for animation redraw - OPTIMIZED."""
         try:
-
-            if hasattr(self, '_animation_timer'):
-                del self._animation_timer
-
-            if self._is_ui_recreation_locked():
-                logger.debug("Animation redraw skipped - UI recreation in progress")
-                return None
-
-            if self.state.is_enabled and self.state.target_area:
-
-                has_animations = self._check_for_active_animations()
-
-                if has_animations:
-                    self._selective_redraw()
-
-                    return self.performance_config.get_animation_interval()
-
-            return None
-        except Exception as e:
-            logger.error(f"Error in animation redraw callback: {e}")
-            if hasattr(self, '_animation_timer'):
-                del self._animation_timer
-            return None
+            if (self.state.is_enabled and self.state.target_area
+                    and not self._is_ui_recreation_locked()
+                    and self._check_for_active_animations()):
+                self._selective_redraw()
+                return self.performance_config.get_animation_interval()
+        except Exception as exc:
+            logger.error(f"Error in animation redraw callback: {exc}")
+        if hasattr(self, "_animation_timer"):
+            del self._animation_timer
+        return None
 
     def _schedule_cursor_redraw(self):
         """Schedule next redraw for cursor animation only when needed - OPTIMIZED."""
@@ -2307,6 +1829,10 @@ class UIManager:
             if event.type == 'LEFTMOUSE' and event.value == 'PRESS':
 
                 component = self.state.get_component_at_point(mouse_x, mouse_y)
+                view = self.factory.views[ViewState.MAIN]
+                if (self.factory.current_view == ViewState.MAIN and getattr(view, "menu_open", False)
+                        and component not in [self.components.get(k) for k in (*view.PERMISSIONS, "permission")]):
+                    view._close_permissions()
 
                 if component:
 
@@ -2421,6 +1947,16 @@ class UIManager:
                     (bpy.context.window.workspace != self._original_workspace or
                      bpy.context.window.screen != self._original_screen)):
                 return 'PASS_THROUGH'
+
+            if event.type == "ESC" and event.value == "PRESS" and self.factory.current_view == ViewState.MAIN:
+                view = self.factory.views[ViewState.MAIN]
+                if getattr(view, "menu_open", False):
+                    view._close_permissions()
+                    self._selective_redraw()
+                    return "RUNNING_MODAL"
+            if self._is_generating and event.type == "ESC" and event.value == "PRESS":
+                self.factory._handle_stop_generation()
+                return "RUNNING_MODAL"
 
             if self.state.focused_component:
                 consumed = False
@@ -2705,9 +2241,7 @@ class UIManager:
                     logger.debug(f"Cleared dimension cache for {type(component).__name__}")
 
             if is_view_change:
-                focused_component = self.factory.get_focused_component()
-                if focused_component:
-                    self.state.set_focus(focused_component)
+                self.state.set_focus(self.factory.get_focused_component())
             else:
                 logger.info("Skipping initial focus setting for UI scale change")
 
@@ -2747,7 +2281,27 @@ class UIManager:
         """Generate appropriate status block text for tool events."""
         try:
             tool_descriptions = {
-                "execute": ("Writing and executing code", "Code executed successfully", "Code execution failed"),
+                "update_plan": ("Updating plan","Plan updated","Plan update failed"),
+                "modify_mesh": ("Editing geometry","Mesh edited","Mesh edit failed"),
+                "review_mesh": ("Inspecting geometry","Mesh reviewed","Review failed"),
+                "create_curve": ("Drawing curve","Curve created","Curve failed"),
+                "create_lathe": ("Revolving profile", "Profile revolved", "Revolve failed"),
+                "frame_camera": ("Framing subject", "Camera framed", "Framing failed"),
+                "set_material": ("Applying finish", "Finish applied", "Material failed"),
+                "add_label": ("Printing label", "Label added", "Label failed"),
+                "create_vessel": ("Creating glass vessel", "Vessel created", "Vessel creation failed"),
+                "create_primitive": ("Creating mesh", "Mesh created", "Mesh creation failed"),
+                "add_area_light": ("Adding light", "Light added", "Light creation failed"),
+                "add_camera": ("Adding camera", "Camera added", "Camera creation failed"),
+                "edit_selected": ("Updating selection", "Edit verified", "Edit could not be verified"),
+                "scene_context": ("Reading scene", "Scene inspected", "Scene inspection failed"),
+                "list_objects": ("Listing objects", "Objects listed", "Object lookup failed"),
+                "get_object": ("Reading object", "Object inspected", "Object lookup failed"),
+                "list_materials": ("Listing materials", "Materials listed", "Material lookup failed"),
+                "render_async": ("Starting render", "Render started", "Render failed"),
+                "cancel_render": ("Cancelling render", "Render cancelled", "Cancellation failed"),
+                "request_python": ("Checking tool coverage", "Python requested", "Request failed"),
+                "execute": ("Python requested", "Code executed successfully", "Code execution failed"),
                 "query": ("Querying scene data", "Scene data retrieved", "Scene query failed"),
                 "web_search_preview": ("Searching the web", "Found search results", "Web search failed"),
                 "custom_props": ("Reading object properties", "Properties retrieved", "Property reading failed"),
@@ -2763,21 +2317,21 @@ class UIManager:
             if tool_name in tool_descriptions:
                 desc = tool_descriptions[tool_name]
                 if status == "started":
-                    return f"🔄 **{desc[0]}**..."
+                    return f"[{desc[0]}]"
                 elif status == "completed":
                     msg = desc[2] if not success else desc[1]
                     icon = "❌" if not success else "✓"
-                    return f"{icon} {msg}"
+                    return f"[{icon} {msg}]"
             
             if status == "started":
                 if "image" in tool_name.lower():
-                    return "🔄 **Analyzing image**..."
+                    return "[Analyzing image]"
                 else:
-                    return f"🔄 **Processing**..."
+                    return "[Processing]"
             elif status == "completed":
-                return "✓ Completed" if success else "❌ Failed"
+                return "[✓ Completed]" if success else "[❌ Failed]"
             else:
-                return "[Processing]" if status == "started" else "[Done]" if success else "[Failed]"
+                return "[Processing]" if status == "started" else "[✓ Done]" if success else "[❌ Failed]"
         except Exception as e:
             logger.error(f"Error in _get_tool_status_block: {e}")
             return "[Processing]" if status == "started" else "[Done]"
@@ -2796,6 +2350,14 @@ class UIManager:
                     if view and hasattr(view, 'get_message_scrollview'):
                         message_scrollview = view.get_message_scrollview()
                         if message_scrollview:
+                            old_height = component.bounds.height
+                            width = message_scrollview.bounds.width - CoordinateSystem.scale_int(40)
+                            if message_scrollview.show_scrollbars:
+                                width -= message_scrollview.scrollbar_width
+                            component.auto_resize_to_content(width)
+                            self._adjust_layout_for_height_change(
+                                message_scrollview, component, old_height, component.bounds.height
+                            )
                             message_scrollview._update_content_bounds()
                             self._scroll_to_bottom_if_locked(message_scrollview)
 
@@ -2827,17 +2389,25 @@ class UIManager:
         """Check if a tool block represents a completed action."""
         text_lower = text.lower()
 
+        if text_lower.startswith(('\u2713', '\u274c')):
+            return True
+
         completed_indicators = [
             'code executed', 'execution complete', 'executed successfully',
             'scene read', 'scene analyzed', 'analysis complete',
             'found results', 'search completed', 'search finished',
             'image analyzed', 'image processing complete',
             'viewport captured', 'viewport capture complete', 'screenshot captured',
-            'render captured, render complete', 'render finished', 'rendered successfully',
+            'render captured', 'render complete', 'render finished', 'rendered successfully',
             'properties read', 'settings read',
             'tool completed', 'tool finished', 'execution done',
             'scene modified', 'scene updated', 'objects created',
-            'objects added', 'modification complete', 'update complete'
+            'objects added', 'modification complete', 'update complete',
+            'code execution failed', 'execution failed', 'scene reading failed',
+            'scene analysis failed', 'web search failed', 'image analysis failed',
+            'viewport capture failed', 'render failed', 'properties reading failed',
+            'property reading failed',
+            'render settings reading failed', 'nodes analysis failed', 'tool failed'
         ]
 
         return any(indicator in text_lower for indicator in completed_indicators)
@@ -3061,7 +2631,7 @@ class UIManager:
             if current_chat_id:
                 current_text = self.factory.get_send_text() if self.factory else ""
                 history_manager.save_unsent_text(context, current_chat_id, current_text)
-                logger.debug(f"Saved unsent text before UI change: '{current_text[:50]}...'")
+                logger.debug(f"Saved unsent text before UI change")
         except Exception as e:
             logger.debug(f"Could not save unsent text: {e}")
 

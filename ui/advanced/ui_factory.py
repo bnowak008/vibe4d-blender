@@ -195,12 +195,12 @@ class ImprovedUIFactory:
 
     def _calculate_message_gap(self, message_scrollview, is_ai_response: bool, is_error_message: bool = False) -> int:
         """Calculate the appropriate gap between messages based on roles.
-        
+
         Args:
             message_scrollview: The scrollview containing messages
             is_ai_response: Whether this is an AI response message
             is_error_message: Whether this is an error message
-        
+
         Returns:
             12 scaled pixels for same-role messages (user->user or assistant->assistant)
             16 scaled pixels for different-role messages (user->assistant or assistant->user)
@@ -288,7 +288,7 @@ class ImprovedUIFactory:
             message_scrollview.scroll_to(y=0)
 
             logger.info(
-                f"Added MessageComponent to scrollview: {text} (size: {message_component.bounds.width}x{message_component.bounds.height}, total messages: {len(message_scrollview.children)})")
+                f"Added MessageComponent to scrollview (size: {message_component.bounds.width}x{message_component.bounds.height}, total messages: {len(message_scrollview.children)})")
 
             return message_component
 
@@ -315,7 +315,7 @@ class ImprovedUIFactory:
             first_interval=self.typewriter_speed
         )
 
-        logger.info(f"Started typewriter effect for AI markdown response: {text[:50]}...")
+        logger.info(f"Started typewriter effect for AI markdown response")
 
     def add_markdown_message_to_scrollview(self, components, markdown_text: str, is_ai_response: bool = False):
         """Add a markdown message to the scrollview using MarkdownMessageComponent."""
@@ -366,28 +366,12 @@ class ImprovedUIFactory:
             message_scrollview.scroll_to(y=0)
 
             logger.info(
-                f"Added MarkdownMessageComponent to scrollview: {markdown_text[:50]}... (size: {message_component.bounds.width}x{message_component.bounds.height}, total messages: {len(message_scrollview.children)})")
+                f"Added MarkdownMessageComponent to scrollview (size: {message_component.bounds.width}x{message_component.bounds.height}, total messages: {len(message_scrollview.children)})")
 
             return message_component
 
     def _remove_empty_state_if_present(self, message_scrollview):
-        """Remove the empty state message if present and re-enable scrollbars."""
-        try:
-
-            if len(message_scrollview.children) == 1:
-                child = message_scrollview.children[0]
-
-                if (hasattr(child, 'get_text') and
-                        child.get_text() == "Ready when you are." and
-                        hasattr(child, 'style') and
-                        hasattr(child.style, 'text_color') and
-                        child.style.text_color == (0.6, 0.6, 0.6, 1.0)):
-                    message_scrollview.children.clear()
-
-                    message_scrollview.show_scrollbars = True
-
-        except Exception as e:
-            logger.warning(f"Error removing empty state message: {e}")
+        message_scrollview.show_scrollbars = True
 
     def _typewriter_update(self):
         """Update typewriter effect - called by Blender timer."""
@@ -523,6 +507,7 @@ class ImprovedUIFactory:
                 send_button = view.components['send_button']
                 if send_button and hasattr(send_button, 'set_mode'):
                     send_button.set_mode(is_send_mode)
+                    view.sync_controls()
 
                     if hasattr(send_button, 'set_stop_callback'):
                         send_button.set_stop_callback(self._handle_stop_generation)
@@ -616,7 +601,7 @@ class ImprovedUIFactory:
 
     def check_and_handle_connectivity(self) -> bool:
         """Check internet connectivity and switch to no connection view if needed.
-        
+
         Returns:
             bool: True if connected, False if switched to no connection view
         """
@@ -639,38 +624,14 @@ class ImprovedUIFactory:
             return False
 
     def switch_to_appropriate_view_on_startup(self):
-        """Switch to the appropriate view on startup based on provider config and connectivity."""
-        try:
-            import bpy
-            context = bpy.context
-
-            if not self.check_and_handle_connectivity():
-                return
-
-            # Credentials check (plan 3.5): an OpenRouter key OR a saved
-            # provider config (local server needs no key) both mean the user
-            # can chat right away.
-            try:
-                from ...utils.storage import config_storage
-                has_credentials = config_storage.has_credentials()
-            except Exception:
-                has_credentials = False
-
-            if has_credentials:
-                self.switch_to_view(ViewState.MAIN)
-            else:
-                self.switch_to_view(ViewState.AUTH)
-
-        except Exception as e:
-            logger.error(f"Error determining startup view: {e}")
-            import traceback
-            logger.error(traceback.format_exc())
-
-            try:
-                self.switch_to_view(ViewState.AUTH)
-                logger.info("Fallback: Switched to auth view due to error")
-            except Exception as fallback_error:
-                logger.error(f"Failed to switch to auth view as fallback: {fallback_error}")
+        """Never block the viewport on a network request."""
+        from ...utils.storage import config_storage
+        from ...operators.model_selector import fetch_models_background
+        if not config_storage.has_credentials():
+            self.switch_to_view(ViewState.SETTINGS)
+            return
+        fetch_models_background()
+        self.switch_to_view(ViewState.MAIN)
 
     def add_image_message_to_scrollview(self, components, text: str, image_data_uri: str, is_ai_response: bool = False):
         """Add an image message to the scrollview with image preview."""
@@ -728,7 +689,7 @@ class ImprovedUIFactory:
             message_scrollview.scroll_to(y=0)
 
             logger.info(
-                f"Added image message text to scrollview (image disabled): {text} (size: {text_component.bounds.width}x{text_component.bounds.height})")
+                f"Added image message text to scrollview (image disabled) (size: {text_component.bounds.width}x{text_component.bounds.height})")
 
             return text_component
 
@@ -779,7 +740,7 @@ class ImprovedUIFactory:
             message_scrollview.scroll_to(y=0)
 
             logger.info(
-                f"Added ErrorMessageComponent to scrollview: {error_text[:50]}... (size: {error_component.bounds.width}x{error_component.bounds.height}, total messages: {len(message_scrollview.children)})")
+                f"Added ErrorMessageComponent to scrollview (size: {error_component.bounds.width}x{error_component.bounds.height}, total messages: {len(message_scrollview.children)})")
 
             return error_component
 
@@ -791,11 +752,14 @@ class ImprovedUIFactory:
                 import bpy
                 context = bpy.context
                 from ...utils.history_manager import history_manager
+                field = self.views[ViewState.MAIN].components.get("text_input")
+                if field is None:
+                    return
                 current_chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
                 if current_chat_id:
-                    current_text = self.get_send_text()
+                    current_text = field.get_text()
                     history_manager.save_unsent_text(context, current_chat_id, current_text)
-                    logger.debug(f"Saved unsent text before UI change: '{current_text[:50]}...'")
+                    logger.debug(f"Saved unsent text before UI change")
         except Exception as e:
             logger.debug(f"Could not save unsent text before UI change: {e}")
 
@@ -813,6 +777,3 @@ class ImprovedUIFactory:
                     logger.debug(f"Restored unsent text after UI change for chat: {current_chat_id}")
         except Exception as e:
             logger.debug(f"Could not restore unsent text after UI change: {e}")
-
-
-improved_ui_factory = ImprovedUIFactory()

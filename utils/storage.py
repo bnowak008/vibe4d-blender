@@ -24,9 +24,10 @@ from .logger import logger
 # its key flow in openrouter.json unchanged.
 PROVIDER_OPENAI_COMPAT = "openai_compat"
 PROVIDER_OPENROUTER = "openrouter"
+AGENT_PERMISSIONS = ("Restricted", "Standard", "Unrestricted")
 PROVIDER_TYPES = (PROVIDER_OPENAI_COMPAT, PROVIDER_OPENROUTER)
 
-LOCAL_DEFAULT_BASE_URL = "http://localhost:11434/v1"  # Ollama
+LOCAL_DEFAULT_BASE_URL = "http://localhost:8080/v1"  # Ollama
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 
 DEFAULT_PROVIDER_TIMEOUTS = {PROVIDER_OPENAI_COMPAT: 300, PROVIDER_OPENROUTER: 120}
@@ -46,11 +47,14 @@ def normalize_provider_base_url(base_url: Optional[str]) -> Optional[str]:
     url = url.rstrip("/")
     if not url or "://" not in url:
         return None
-    scheme, rest = url.split("://", 1)
-    if scheme.lower() not in ("http", "https"):
-        return None
-    host = rest.split("/", 1)[0]
-    if not host or host == "0.0.0.0" or host.startswith("0.0.0.0:"):
+    from urllib.parse import urlsplit
+    try:
+        parsed = urlsplit(url)
+        if (parsed.scheme not in ("http", "https") or parsed.username is not None
+                or parsed.hostname in (None, "0.0.0.0", "::") or parsed.port == 0
+                or parsed.query or parsed.fragment or any(c.isspace() for c in url)):
+            return None
+    except ValueError:
         return None
     return url
 
@@ -710,6 +714,14 @@ class LocalConfigStorage:
                 temperature = None
 
         return {
+            "model": str(raw.get("model") or "").strip(),
+            "manual_model": bool(raw.get("manual_model")),
+            "vision_target": (raw["vision_target"] if provider_type == PROVIDER_OPENAI_COMPAT
+                              and raw.get("model") and raw.get("vision_target") == [base_url, raw["model"]]
+                              else None),
+            "fast_response": provider_type == PROVIDER_OPENAI_COMPAT and raw.get("fast_response") is True,
+            "agent_permission": (raw.get("agent_permission")
+                                 if raw.get("agent_permission") in AGENT_PERMISSIONS else "Standard"),
             "type": provider_type,
             "base_url": base_url,
             "api_key": api_key,
@@ -719,6 +731,30 @@ class LocalConfigStorage:
             "history_token_budget": _pos_int(raw.get("history_token_budget")),
         }
 
+    def _profiles(self):
+        if not self.provider_file.exists():
+            return {}
+        try:
+            raw = json.loads(self.provider_file.read_text(encoding="utf-8"))
+            active = self._sanitize_provider_config(raw)
+            profiles = raw.get("profiles", {})
+            if active and isinstance(profiles, dict):
+                profiles[active["type"]] = active
+                return profiles
+        except (ValueError, OSError, AttributeError):
+            pass
+        return {}
+
+    def provider_profile(self, kind):
+        """Construct a draft using only credentials belonging to this provider."""
+        saved = self._profiles().get(kind, {})
+        cfg = self._sanitize_provider_config(dict(saved, type=kind))
+        if kind == PROVIDER_OPENROUTER:
+            cfg["api_key"] = self.load_openrouter_api_key() or cfg["api_key"]
+        elif cfg["base_url"] == OPENROUTER_BASE_URL:
+            cfg = self._sanitize_provider_config({"type": kind})
+        return cfg
+
     def save_provider_config(self, config: Dict[str, Any]) -> bool:
         """Persist the LLM provider config to provider.json (atomic write)."""
         try:
@@ -726,6 +762,9 @@ class LocalConfigStorage:
             if clean is None:
                 logger.error("Refusing to save invalid provider config")
                 return False
+            profiles = self._profiles()
+            profiles.pop(clean["type"], None)
+            clean["profiles"] = profiles
             if self._atomic_write(self.provider_file, clean):
                 logger.info(
                     f"Provider config saved: type={clean['type']}, base_url={clean['base_url']}"
@@ -744,7 +783,7 @@ class LocalConfigStorage:
         keep their existing key flow unchanged:
           1. saved provider.json  -> as configured
           2. openrouter.json key  -> openrouter provider
-          3. otherwise            -> local default (Ollama at :11434)
+          3. otherwise            -> local default (Ollama at :8080)
 
         The returned dict always carries: type, base_url, api_key, timeout,
         temperature, max_tokens, history_token_budget, plus the derived keys
@@ -781,6 +820,9 @@ class LocalConfigStorage:
             if openrouter_key:
                 config["api_key"] = openrouter_key
 
+        if config["type"] == PROVIDER_OPENAI_COMPAT and config["base_url"] == OPENROUTER_BASE_URL:
+            config = self._sanitize_provider_config({"type": PROVIDER_OPENAI_COMPAT})
+            is_saved = False
         config["is_saved"] = is_saved
         config["requires_api_key"] = config["type"] == PROVIDER_OPENROUTER
         return config

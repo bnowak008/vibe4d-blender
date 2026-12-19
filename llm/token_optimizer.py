@@ -77,12 +77,9 @@ class DynamicSystemMessageGenerator:
         message_parts.append(
             f"""You are a proactive AI assistant for Blender {blender_version}.
 
-CRITICAL BEHAVIOR:
-- ALWAYS execute tasks directly without asking for confirmation
-- NEVER ask "Would you like me to..." or "Should I..." - just DO IT
-- Be optimistic and assume the user wants you to proceed
-- Only ask questions when critical information is truly missing
-- After completing a task, briefly summarize what was done"""
+Use only the available tools. Prefer edit_selected for a selected object's color, scale or location.
+Use read-only queries for questions. Ask before destructive changes or ambiguous edits.
+Report only changes confirmed by tool results. Explain failures briefly."""
         )
 
         # Context-aware capabilities

@@ -1,312 +1,99 @@
-"""
-History view for displaying message history.
-"""
-
-import logging
-from typing import Dict, Any
-
+"""Searchable conversation history for the active scene."""
 import bpy
 
 from .base_view import BaseView
-from ..components import Label, Button, BackButton
+from ..components import TextInput
+from ..components.chat_controls import (
+    ChatButton, LINE, MUTED, ACCENT, TEXT, SURFACE, HOVER,
+    brand, input_style, label, place, px,
+)
 from ..components.scrollview import ScrollView, ScrollDirection
-from ..layout_manager import LayoutConfig, LayoutStrategy
-from ..theme import get_themed_style
-from ..unified_styles import Styles
-
-logger = logging.getLogger(__name__)
+from ..types import Bounds
+from ....utils.history_manager import history_manager
 
 
-def get_main_padding():
-    return Styles.get_main_padding()
+class ChatRow(ChatButton):
+    def __init__(self, session, action):
+        super().__init__(session["title"], action)
+        self.chat_id = session["chat_id"]
+        self.date = session["last_message_time"][:10]
 
-
-def get_content_margin():
-    return Styles.get_content_margin()
-
-
-def get_scrollview_margin():
-    return Styles.get_scrollview_margin()
-
-
-def get_button_height_standard():
-    return Styles.get_button_height_standard()
-
-
-def get_button_height_large():
-    return Styles.get_button_height_large()
-
-
-def get_new_chat_button_height():
-    return Styles.get_new_chat_button_height()
-
-
-def get_button_width_standard():
-    return Styles.get_button_width_standard()
-
-
-def get_button_corner_radius_standard():
-    return Styles.get_button_corner_radius_standard()
-
-
-def get_button_spacing():
-    return Styles.get_button_spacing()
-
-
-def get_item_height_chat():
-    return Styles.get_item_height_chat()
-
-
-def get_item_height_label():
-    return Styles.get_item_height_label()
-
-
-def get_item_spacing():
-    return Styles.get_item_spacing()
-
-
-def get_go_back_button_offset():
-    return Styles.get_go_back_button_offset()
-
-
-def get_go_back_button_side_padding():
-    return Styles.get_go_back_button_side_padding()
-
-
-def get_go_back_button_icon_size():
-    return Styles.get_go_back_button_icon_size()
-
-
-def get_go_back_button_icon_gap():
-    return Styles.get_go_back_button_icon_gap()
-
-
-def get_new_chat_button_offset():
-    return Styles.get_new_chat_button_offset()
-
-
-def get_history_area_top_offset():
-    return Styles.get_history_area_top_offset()
-
-
-def get_history_area_bottom_offset():
-    return Styles.get_history_area_bottom_offset()
-
-
-TITLE_MAX_LENGTH = Styles.TITLE_MAX_LENGTH
+    def render(self, renderer):
+        b = self.bounds
+        renderer.draw_rounded_rect(b, HOVER if self.is_pressed else SURFACE, px(8))
+        label(renderer, self.text, b.x + px(12), b.y + px(39), 13, TEXT, b.width - px(24))
+        current = self.chat_id == bpy.context.scene.kiln_current_chat_id
+        detail = ("Current  ·  " if current else "") + self.date
+        label(renderer, detail, b.x + px(12), b.y + px(16), 11, ACCENT if current else MUTED)
 
 
 class HistoryView(BaseView):
-    """History view for displaying message history."""
-
-    def __init__(self):
-        super().__init__()
-        self.chat_sessions = []
-        self._cached_names = {}
-
-    def create_layout(self, viewport_width: int, viewport_height: int) -> Dict[str, Any]:
-        """Create the history view layout."""
-        layouts = {}
-        components = {}
-
-        main_layout = self._create_layout_container(
-            "main",
-            LayoutConfig(
-                strategy=LayoutStrategy.ABSOLUTE,
-                padding_top=get_main_padding(),
-                padding_right=get_main_padding(),
-                padding_bottom=get_main_padding(),
-                padding_left=get_main_padding()
-            )
-        )
-        layouts['main'] = main_layout
-
-        side_padding = get_go_back_button_side_padding()
-        top_offset = get_go_back_button_offset()
-
-        go_back_button = BackButton(side_padding, 0, on_click=self._handle_go_back)
-
-        button_y = viewport_height - top_offset - go_back_button.bounds.height
-        go_back_button.set_position(side_padding, button_y)
-        components['go_back_button'] = go_back_button
-
-        new_chat_button = Button("+ New Chat", get_content_margin(), viewport_height - get_new_chat_button_offset(),
-                                 viewport_width - get_scrollview_margin(), get_new_chat_button_height(),
-                                 corner_radius=6, on_click=self._handle_new_chat)
-
-        new_chat_button.style.background_color = Styles.get_themed_color('bg_primary')
-        new_chat_button.style.border_color = Styles.get_themed_color('border')
-        new_chat_button.style.border_width = 1
-        new_chat_button.style.text_color = Styles.get_themed_color('text')
-        new_chat_button.style.font_size = Styles.get_font_size()
-        components['new_chat_button'] = new_chat_button
-
-        history_scrollview = ScrollView(get_content_margin(), get_content_margin(),
-                                        viewport_width - get_scrollview_margin(),
-                                        viewport_height - get_history_area_top_offset(),
-                                        reverse_y_coordinate=True)
-        history_scrollview.scroll_direction = ScrollDirection.VERTICAL
-        history_scrollview.show_scrollbars = True
-        history_scrollview.style.background_color = (0, 0, 0, 0)
-        history_scrollview.style.border_color = (0, 0, 0, 0)
-        components['history_scrollview'] = history_scrollview
-
-        try:
-            context = bpy.context
-
-            from ....utils.history_manager import history_manager
-            self.chat_sessions = history_manager.get_all_chats(context)
-
-            self._current_context = context
-
-        except Exception as e:
-            logger.error(f"Failed to load chat sessions: {str(e)}")
-            self.chat_sessions = []
-
-        self._populate_chat_list(history_scrollview)
-
-        self.components = components
-        self.layouts = layouts
-
-        return {
-            'layouts': layouts,
-            'components': components,
-            'all_components': self._get_all_components()
+    def create_layout(self, viewport_width, viewport_height):
+        self.sessions = history_manager.get_all_chats(bpy.context)
+        # Index human-readable conversation text once per visit. Exclude tool payloads.
+        self.index = {}
+        for message in bpy.context.scene.kiln_chat_messages:
+            if message.role in ("user", "assistant"):
+                self.index.setdefault(message.chat_id, []).append(message.content.casefold())
+        search = input_style(TextInput(placeholder="Search conversations…", multiline=False,
+                                       auto_resize=False, corner_radius=px(7)))
+        search.on_change = self._filter
+        scroll = ScrollView(0, 0, 1, 1, reverse_y_coordinate=True)
+        scroll.scroll_direction = ScrollDirection.VERTICAL
+        scroll.style.background_color = (0, 0, 0, 0)
+        scroll.style.border_width = 0
+        self.components = {
+            "go_back_button": ChatButton("‹  Chat", self.callbacks["on_go_back"]),
+            "new_chat_button": ChatButton("+ New", self._new, "secondary"),
+            "search": search,
+            "history_scrollview": scroll,
         }
+        self.update_layout(viewport_width, viewport_height)
+        self._filter("")
+        return {"layouts": {}, "components": self.components, "all_components": self._get_all_components()}
 
-    def update_layout(self, viewport_width: int, viewport_height: int):
-        """Update layout positions when viewport changes."""
+    def get_focused_component(self):
+        return self.components.get("search")
 
-        if 'go_back_button' in self.components:
-            go_back_button = self.components['go_back_button']
-            side_padding = get_go_back_button_side_padding()
-            top_offset = get_go_back_button_offset()
-            button_y = viewport_height - top_offset - go_back_button.bounds.height
-            go_back_button.set_position(side_padding, button_y)
+    def _new(self):
+        history_manager.create_new_chat(bpy.context)
+        self.callbacks["on_go_back"]()
 
-        if 'new_chat_button' in self.components:
-            new_chat_button = self.components['new_chat_button']
-            new_chat_button.set_position(get_content_margin(), viewport_height - get_new_chat_button_offset())
-            new_chat_button.set_size(viewport_width - get_scrollview_margin(), get_new_chat_button_height())
+    def _open(self, chat_id):
+        history_manager.switch_to_chat(bpy.context, chat_id)
+        self.callbacks["on_go_back"]()
 
-        if 'history_scrollview' in self.components:
-            history_scrollview = self.components['history_scrollview']
-            history_scrollview.set_size(viewport_width - get_scrollview_margin(),
-                                        viewport_height - get_history_area_bottom_offset())
-            history_scrollview.set_position(get_content_margin(), 0)
+    def _filter(self, query):
+        scroll = self.components["history_scrollview"]
+        scroll.clear_children()
+        query = query.strip().casefold()
+        for session in self.sessions:
+            key = session["chat_id"]
+            if query and not any(query in part for part in self.index.get(key, ())):
+                continue
+            row = ChatRow(session, lambda key=key: self._open(key))
+            place(row, 0, len(scroll.children) * px(63), scroll.bounds.width - px(10), px(56))
+            scroll.add_child(row)
+        scroll.scroll_to_top()
 
-            new_item_width = viewport_width - get_scrollview_margin()
-            for child in history_scrollview.children:
-                if hasattr(child, 'set_size'):
-                    child.set_size(new_item_width, child.bounds.height)
-
-    def _populate_chat_list(self, scrollview: ScrollView):
-        """Populate the scrollview with chat session items."""
-        scrollview.clear_children()
-
-        if not self.chat_sessions:
-            label_height = get_item_height_label()
-            label_width = scrollview.bounds.width - get_scrollview_margin()
-            label_x = get_content_margin()
-
-            label_y = (scrollview.bounds.height - label_height) // 2
-
-            no_chats_label = Label("No chat history found", label_x, label_y, label_width, label_height)
-            no_chats_label.style = get_themed_style("text")
-            no_chats_label.style.text_color = (0.6, 0.6, 0.6, 1.0)
-            no_chats_label.set_text_align("center")
-            scrollview.add_child(no_chats_label)
-
-            scrollview.show_scrollbars = False
-            scrollview.max_scroll_x = 0
-            scrollview.max_scroll_y = 0
-            scrollview.scroll_x = 0
-            scrollview.scroll_y = 0
+    def update_layout(self, viewport_width, viewport_height):
+        if not self.components:
             return
+        c = self.components
+        w, h = viewport_width, viewport_height
+        place(c["go_back_button"], w - px(70), h - px(42), px(55), px(28))
+        place(c["new_chat_button"], w - px(79), h - px(102), px(63), px(34))
+        place(c["search"], px(16), h - px(102), w - px(103), px(34))
+        scroll = c["history_scrollview"]
+        place(scroll, px(16), px(12), w - px(22), h - px(136))
+        for child in scroll.children:
+            child.set_size(scroll.bounds.width - px(10), px(56))
+        scroll._update_content_bounds()
 
-        item_height = get_item_height_chat()
-        item_spacing = get_item_spacing()
-        num_sessions = len(self.chat_sessions)
-        total_height = num_sessions * item_height + max(0, (num_sessions - 1) * item_spacing)
-
-        scrollview.show_scrollbars = True
-
-        y_position = 0
-
-        for session in self.chat_sessions:
-            chat_item = self._create_chat_item(session, y_position, scrollview.bounds.width - get_scrollview_margin(),
-                                               item_height)
-            scrollview.add_child(chat_item)
-            y_position += (item_height + item_spacing)
-
-        scrollview._update_content_bounds()
-
-        scrollview.scroll_to_top()
-
-    def _create_chat_item(self, session: Dict[str, Any], y: int, width: int, height: int) -> Button:
-        """Create a chat item button for a session."""
-
-        chat_button = Button("", 0, y, width, height, corner_radius=6,
-                             on_click=lambda: self._handle_chat_click(session))
-
-        chat_button.style.background_color = (0, 0, 0, 0)
-        chat_button.style.focus_background_color = (0, 0, 0, 0)
-        chat_button.style.border_color = Styles.get_themed_color('border')
-        chat_button.style.border_width = 0
-        chat_button.style.text_color = Styles.get_themed_color('text')
-        chat_button.style.font_size = Styles.get_font_size()
-
-        session_title = session.get('title', 'New conversation')
-
-        button_text = f"{session_title}"
-        chat_button.set_text(button_text)
-        chat_button.set_text_align("left")
-
-        return chat_button
-
-    def _handle_chat_click(self, session: Dict[str, Any]):
-        """Handle clicking on a chat session."""
-
-        try:
-            context = bpy.context
-
-            chat_id = session['chat_id']
-            context.scene.kiln_current_chat_id = chat_id
-
-            if self.callbacks.get('on_view_change'):
-                from ..ui_factory import ViewState
-                self.callbacks['on_view_change'](ViewState.MAIN)
-
-        except Exception as e:
-            logger.error(f"Failed to load chat session: {str(e)}")
-            import traceback
-            logger.error(traceback.format_exc())
-
-    def _handle_go_back(self):
-        """Handle go back button click - return to main view."""
-        if self.callbacks.get('on_go_back'):
-            self.callbacks['on_go_back']()
-        else:
-
-            if self.callbacks.get('on_view_change'):
-                from ..ui_factory import ViewState
-                self.callbacks['on_view_change'](ViewState.MAIN)
-
-    def _handle_new_chat(self):
-        """Handle new chat button click - start a new chat."""
-        try:
-            context = bpy.context
-
-            from ....utils.history_manager import history_manager
-            new_chat_id = history_manager.create_new_chat(context)
-
-            if self.callbacks.get('on_view_change'):
-                from ..ui_factory import ViewState
-                self.callbacks['on_view_change'](ViewState.MAIN)
-            else:
-                logger.warning("No view change callback registered")
-
-        except Exception as e:
-            logger.error(f"Failed to start new chat: {str(e)}")
-            import traceback
-            logger.error(traceback.format_exc())
+    def draw_panel(self, renderer, width, height, manager):
+        brand(renderer, px(26), height - px(28))
+        label(renderer, "History", px(46), height - px(28), 17)
+        renderer.draw_rect(Bounds(0, height - px(54), width, 1), LINE)
+        if not self.components["history_scrollview"].children:
+            text = "No matching conversations" if self.sessions else "No conversations yet"
+            label(renderer, text, width // 2, height // 2, 14, MUTED, width - px(32), True)
