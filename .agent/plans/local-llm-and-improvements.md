@@ -40,7 +40,12 @@ Scope notes:
       thread_safe_ui.py:19 call a nonexistent logger API). FIXED: get_logger()
       added to utils/logger.py (returns the AddonLogger singleton). Static
       import-name sweep (ast checker over all relative imports) then found only
-      guarded/latent issues — see Phase 2 "smoke-test findings". RETEST needed.
+      guarded/latent issues — see Phase 2 "smoke-test findings".
+      ATTEMPT 2 (Blender 5.2, 2026-12-18, after full restart): SUCCESS — addon
+      enables, Kiln panel renders, auth view shows (screenshot). Verified zip
+      vs installed tree byte-list identical (143/143). REMAINING SMOKE PART:
+      actual chat round-trip — needs an OpenRouter key NOW, or defer to Phase 3
+      (local Ollama provider) which removes that requirement.
 
 ## Phase 1 — Hygiene & dead-code removal (low risk, high value) — COMPLETE 2026-12-18
 
@@ -147,6 +152,11 @@ kiln, dist/kiln.zip, `import kiln`), class prefix `KILN_OT_/PT_/C_`.
       plan; stale .cursor todo docs neutralized. REMAINING (manual, in Blender):
       register/unregister + smoke chat; check user keymaps/macros for old
       bpy.ops.vibe4d.* IDs.
+- [ ] 1.5.7 Binary brand art still upstream-era: ui/advanced/icons/logo.png,
+      logo_white.png, logo_tool.png (logo_tool.png is the floating chat button,
+      viewport_button.py:101 — the pink glyph visible in-panel). Text-only sed
+      never touched binaries. OWNER INPUT NEEDED: replacement Kiln logo art
+      (square PNG, ~256px, + white variant) or approval to generate one.
 - NOTE: this file was written pre-rename; wherever Phase 2/3 bullets say
       `scene.vibe4d_model`, `VIBE4D_OT_enter_model`, `bpy.ops.vibe4d.enter_model`,
       `VIBE4D_VERSION` etc., the code now uses the kiln equivalents — implement
@@ -360,3 +370,9 @@ llama-server :8080/v1, vLLM :8000/v1).
   78.6 MB/180 files → 3.1 MB/143 files. compileall clean; greps show zero
   references to any deleted module (bridge/chainlit/autotuner/async_storage).
   Phase 0 now only awaits the manual Blender smoke test.
+- 2026-12-18 smoke attempt 1 failed on missing get_logger (fixed 5c410ea;
+  second identical traceback was a same-session sys.modules cache artifact —
+  resolved by Blender restart, no code change).
+- 2026-12-18 smoke attempt 2 PASSED activation on Blender 5.2: enables +
+  Kiln panel renders with auth view. Chat round-trip deferred (needs
+  OpenRouter key or Phase 3 local provider). Binary logos flagged as 1.5.7.
