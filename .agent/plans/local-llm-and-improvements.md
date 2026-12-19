@@ -1,8 +1,8 @@
 # Plan: Local LLM Support + Improvements
 
-Status: PHASES 0, 1, 1.5 COMPLETE (2026-12-18). Chat round-trip smoke WAIVED by
+Status: PHASES 0, 1, 1.5, 2 COMPLETE (2026-12-18). Chat round-trip smoke WAIVED by
 owner — first live end-to-end check happens in Phase 3 against local Ollama.
-Next: Phase 2 (correctness bug fixes).
+Next: Phase 3 (local LLM provider abstraction).
 Branch: all work directly on `dev` per owner ("stay on this branch"); the old
 openrouter/feat-branch premise below is superseded. Historical: Phase 1.5
 (de-brand, Vibe4D → Kiln) executed in ac9cef3 + febaa52.
@@ -165,9 +165,9 @@ kiln, dist/kiln.zip, `import kiln`), class prefix `KILN_OT_/PT_/C_`.
       `VIBE4D_VERSION` etc., the code now uses the kiln equivalents — implement
       those items directly against kiln_* names.
 
-## Phase 2 — Correctness bug fixes (pre-feature)
+## Phase 2 — Correctness bug fixes (pre-feature) — COMPLETE 2026-12-18
 
-- [ ] **Smoke-test findings (2026-12-18, static import-name sweep).** Two
+- [x] **Smoke-test findings (2026-12-18, static import-name sweep).** Two
       committed-but-broken features wired to nonexistent APIs (both swallowed
       by try/except, so they degrade silently — check console for these errors):
   - utils/error_recovery.py:527/:541 lazy-import `repair_storage` /
@@ -181,7 +181,7 @@ kiln, dist/kiln.zip, `import kiln`), class prefix `KILN_OT_/PT_/C_`.
   - FIXED same day: get_logger missing from utils/logger.py (broke addon
     enable outright).
 
-- [ ] **Custom instructions never sent (silent bug).** request_builder.py:173 and
+- [x] **Custom instructions never sent (silent bug).** request_builder.py:173 and
       :747 read `vibe4d_custom_instructions` (plural — a CollectionProperty with
       `.enabled`/`.text` items that was never registered). Actual property is
       `vibe4d_custom_instruction` (singular StringProperty, ui/properties.py:163).
@@ -190,7 +190,7 @@ kiln, dist/kiln.zip, `import kiln`), class prefix `KILN_OT_/PT_/C_`.
       singular property (strip; single-element list if non-empty) and pass to
       system_message_generator (token_optimizer.py:97-99 already renders the list).
       Add a debug log of instruction char count.
-- [ ] **Default model chaos** (first-run may 404):
+- [x] **Default model chaos** (first-run may 404):
   - request_builder.py:22 DEFAULT_MODEL = "openai/gpt-4o-mini"
   - settings_manager.py:30,49,89 default "gpt-5-mini" (NOT a valid OpenRouter id —
     OpenRouter ids are provider-prefixed)
@@ -199,7 +199,7 @@ kiln, dist/kiln.zip, `import kiln`), class prefix `KILN_OT_/PT_/C_`.
   Fix: single DEFAULT_MODEL = "openai/gpt-4o-mini" constant used everywhere;
   refresh or regenerate llm/models.py fallback list (or drop it and show an empty
   state prompting key entry / model refresh).
-- [ ] **Agent-loop guards in EnhancedOpenRouterClient**
+- [x] **Agent-loop guards in EnhancedOpenRouterClient**
   (api/enhanced_openrouter_client.py):
   - Add max tool-round counter (e.g. 12) enforced in `_continue_with_tool_results`
     (:762); on exceed, finish with a user-visible message instead of looping.
@@ -213,7 +213,7 @@ kiln, dist/kiln.zip, `import kiln`), class prefix `KILN_OT_/PT_/C_`.
     system + user(original prompt) + assistant(tool_calls) + tool results.
   - Stop rebuilding a full request each round (:775) just to get system msg+tools;
     cache both on first request of a user turn.
-- [ ] Tool registry vs schema drift check: engine/tools.py:34-52 registers 17
+- [x] Tool registry vs schema drift check: engine/tools.py:34-52 registers 17
       handlers (incl. api_introspect, aliases add_viewport_render/see_viewport);
       request_builder._get_blender_tools (:380-610) hand-writes the exposed schemas.
       Reconcile: either expose api_introspect or drop the handler; delete the dead
@@ -382,3 +382,27 @@ llama-server :8080/v1, vLLM :8000/v1).
 - 2026-12-18 OWNER DECISION: chat round-trip waived; Phase 0 marked COMPLETE.
   Phases 0/1/1.5 all done; plan proceeds to Phase 2. First end-to-end chat
   validation folds into Phase 3 (local Ollama).
+- 2026-12-18 Phase 2 COMPLETE: repair_storage/reset_storage implemented in
+  utils/storage.py (quarantine corrupt JSON w/ timestamp, optional backup
+  restore, check-only level; reset keeps openrouter.json when
+  preserve_config) — unit-smoke-tested headless (fake HOME): all 5 scenarios
+  pass. RenderProgressComponent created (ui/advanced/components/
+  render_progress.py, UIComponent subclass w/ Cancel hit-area) and
+  engine/render_manager.py._notify_ui pushes state to
+  ui_manager._show_render_progress/_update_render_status on every status
+  change. Custom instructions: _get_model_and_instructions +
+  _get_enabled_instructions now read the singular kiln_custom_instruction
+  StringProperty (strip → single-item list); collection helper accepts plain
+  strings; char-count debug log added. DEFAULT_MODEL unified: canonical
+  constant in llm/models.py "openai/gpt-4o-mini" (pure-data module),
+  request_builder/settings_manager/properties/manager all reference it;
+  llm/models.py list refreshed to current OpenRouter ids (fallback no longer
+  claude-3-opus); manager.py model_mapping ids provider-prefixed.
+  EnhancedOpenRouterClient: md5 dedup + _pending_requests + _original_messages
+  deleted; send_prompt_request snapshots turn (messages/model/tools);
+  _continue_with_tool_results reuses turn state + assistant/tool msgs (no more
+  "Continue" rebuild), MAX_TOOL_ROUNDS=12 with user-visible finish message,
+  continuation waits for ALL tool results of a round (_expected_tool_results);
+  dead `query` UI branch removed. Tool schemas: render_async/get_render_result/
+  cancel_render/list_active_renders now exposed (15 total, all registered;
+  aliases intentionally unexposed). compileall clean package-wide.

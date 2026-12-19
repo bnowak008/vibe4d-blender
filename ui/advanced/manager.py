@@ -475,7 +475,7 @@ class UIManager:
 
             enhanced_openrouter_client.set_api_key(api_key)
 
-            selected_model = getattr(context.scene, 'kiln_model', 'gpt-4o-mini')
+            selected_model = getattr(context.scene, 'kiln_model', LLMRequestBuilder.DEFAULT_MODEL)
 
             logger.info(f"Using model: {selected_model}")
 
@@ -1634,9 +1634,9 @@ class UIManager:
             context = bpy.context
 
             model_mapping = {
-                "Claude Sonnet 4.5": "claude-sonnet-4-5",
-                "GPT 5": "gpt-5",
-                "GPT 5 Mini": "gpt-5-mini"
+                "Claude Sonnet 4.5": "anthropic/claude-sonnet-4.5",
+                "GPT 5": "openai/gpt-5",
+                "GPT 5 Mini": "openai/gpt-5-mini"
             }
 
             internal_model = model_mapping.get(selected_model, selected_model.lower().replace(" ", "-"))

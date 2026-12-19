@@ -1,43 +1,56 @@
 """
 OpenRouter model definitions for Kiln Blender addon.
+
+This module is pure data (no imports) so any package can import DEFAULT_MODEL
+from here without risking circular imports.
 """
+
+# Canonical default model (full OpenRouter id). Single source of truth —
+# request_builder, settings_manager and properties all reference this.
+DEFAULT_MODEL = "openai/gpt-4o-mini"
 
 OPENROUTER_MODELS = [
     {
-        "id": "anthropic/claude-3-opus",
-        "name": "Claude 3 Opus",
+        "id": "openai/gpt-4o-mini",
+        "name": "GPT-4o mini",
         "supports_tools": True,
-        "display_name": "Claude 3 Opus"
+        "display_name": "GPT-4o mini"
     },
     {
-        "id": "anthropic/claude-3-sonnet",
-        "name": "Claude 3 Sonnet",
+        "id": "openai/gpt-4.1-mini",
+        "name": "GPT-4.1 mini",
         "supports_tools": True,
-        "display_name": "Claude 3 Sonnet"
+        "display_name": "GPT-4.1 mini"
     },
     {
-        "id": "openai/gpt-4-turbo",
-        "name": "GPT-4 Turbo",
+        "id": "openai/o4-mini",
+        "name": "o4-mini",
         "supports_tools": True,
-        "display_name": "GPT-4 Turbo"
+        "display_name": "o4-mini"
     },
     {
-        "id": "openai/gpt-4o",
-        "name": "GPT-4o",
+        "id": "anthropic/claude-sonnet-4.5",
+        "name": "Claude Sonnet 4.5",
         "supports_tools": True,
-        "display_name": "GPT-4o"
+        "display_name": "Claude Sonnet 4.5"
     },
     {
-        "id": "meta-llama/llama-3-70b-instruct",
-        "name": "Llama 3 70B",
+        "id": "google/gemini-2.5-flash",
+        "name": "Gemini 2.5 Flash",
+        "supports_tools": True,
+        "display_name": "Gemini 2.5 Flash"
+    },
+    {
+        "id": "meta-llama/llama-3.3-70b-instruct",
+        "name": "Llama 3.3 70B",
+        "supports_tools": True,
+        "display_name": "Llama 3.3 70B"
+    },
+    {
+        "id": "deepseek/deepseek-chat",
+        "name": "DeepSeek V3",
         "supports_tools": False,
-        "display_name": "Llama 3 70B"
-    },
-    {
-        "id": "mistralai/mistral-large",
-        "name": "Mistral Large",
-        "supports_tools": True,
-        "display_name": "Mistral Large"
+        "display_name": "DeepSeek V3"
     },
 ]
 
@@ -54,8 +67,8 @@ def get_model_id_from_display_name(display_name: str) -> str:
     for model in OPENROUTER_MODELS:
         if model["display_name"] == display_name:
             return model["id"]
-    # Default fallback
-    return "anthropic/claude-3-opus"
+    # Default fallback (also accepts raw ids passed through unchanged)
+    return DEFAULT_MODEL
 
 
 def get_display_name_from_model_id(model_id: str) -> str:

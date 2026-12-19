@@ -509,3 +509,136 @@ class SecureStorage:
 
 
 secure_storage = SecureStorage()
+
+
+def repair_storage(backup_path: Optional[str] = None, repair_level: str = "auto") -> bool:
+    """Attempt to repair the config storage after corruption.
+
+    Checks every known JSON file. A file that fails to parse is moved aside
+    to ``<name>.corrupt-<timestamp>`` (preserving it for post-mortem) so the
+    application can regenerate a clean default on next use. When ``backup_path``
+    is given, each corrupt file is first restored from a same-named file inside
+    that directory if one parses cleanly.
+
+    Args:
+        backup_path: Optional directory containing replacement copies of the
+            JSON files (e.g. a pre-failure backup of the config dir).
+        repair_level: "auto" (default) quarantines/restores as needed;
+            "check" only validates and reports without modifying anything.
+
+    Returns:
+        bool: True if all storage files are readable (or fixed) afterwards.
+    """
+    storage = secure_storage
+    files = [
+        storage.credentials_file,
+        storage.instructions_file,
+        storage.settings_file,
+        storage.openrouter_file,
+    ]
+
+    def _parses(path: Path) -> Optional[bool]:
+        """True/False if parseable, None if the file does not exist."""
+        if not path.exists():
+            return None
+        try:
+            with open(path, 'r', encoding='utf-8') as f:
+                json.load(f)
+            return True
+        except Exception:
+            return False
+
+    def _restore_from_backup(path: Path) -> bool:
+        if not backup_path:
+            return False
+        try:
+            candidate = Path(backup_path) / path.name
+            if _parses(candidate):
+                shutil.copyfile(candidate, path)
+                logger.info(f"Repaired {path.name} from backup: {candidate}")
+                return True
+        except Exception as e:
+            logger.warning(f"Backup restore failed for {path.name}: {e}")
+        return False
+
+    healthy = True
+    repaired = 0
+
+    for file_path in files:
+        status = _parses(file_path)
+        if status is not False:
+            continue  # missing or healthy
+
+        healthy = False
+        logger.error(f"Corrupt storage file detected: {file_path}")
+
+        if repair_level == "check":
+            continue
+
+        if _restore_from_backup(file_path):
+            repaired += 1
+            continue
+
+        # Quarantine the corrupt file so defaults can take over.
+        try:
+            quarantined = file_path.with_name(
+                f"{file_path.name}.corrupt-{int(time.time())}")
+            file_path.rename(quarantined)
+            logger.warning(
+                f"Quarantined corrupt file to {quarantined.name}; "
+                f"defaults will be regenerated")
+            repaired += 1
+        except Exception as e:
+            logger.error(f"Failed to quarantine {file_path.name}: {e}")
+
+    if healthy:
+        logger.info("Storage integrity check passed - nothing to repair")
+    else:
+        logger.info(f"Storage repair finished: {repaired} file(s) fixed")
+
+    # Re-verify after repair attempts.
+    return all(_parses(f) is not False for f in files)
+
+
+def reset_storage(preserve_config: bool = True) -> bool:
+    """Reset storage to a clean state.
+
+    Deletes the credentials, settings and instructions files so the addon
+    starts from defaults. When ``preserve_config`` is True the OpenRouter API
+    key (openrouter.json) is kept so the user does not have to re-authenticate.
+
+    Returns:
+        bool: True if all targeted files are gone afterwards.
+    """
+    storage = secure_storage
+
+    files = [
+        storage.credentials_file,
+        storage.instructions_file,
+        storage.settings_file,
+    ]
+    if not preserve_config:
+        files.append(storage.openrouter_file)
+
+    all_cleared = True
+    for file_path in files:
+        try:
+            if file_path.exists():
+                file_path.unlink()
+                logger.info(f"Reset removed {file_path.name}")
+        except Exception as e:
+            logger.error(f"Failed to remove {file_path.name} during reset: {e}")
+            all_cleared = False
+
+    # Drop any quarantine leftovers from previous repairs too.
+    try:
+        for leftover in storage.config_dir.glob("*.corrupt-*"):
+            leftover.unlink()
+            logger.info(f"Removed quarantine file {leftover.name}")
+    except Exception as e:
+        logger.debug(f"Could not clean quarantine files: {e}")
+
+    logger.info(
+        f"Storage reset complete (preserve_config={preserve_config}, "
+        f"success={all_cleared})")
+    return all_cleared

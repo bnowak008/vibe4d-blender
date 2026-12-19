@@ -62,6 +62,10 @@ class EnhancedOpenRouterClient:
     """Enhanced OpenRouter client with performance optimizations."""
     
     BASE_URL = "https://openrouter.ai/api/v1"
+
+    # Hard cap on tool-call continuation rounds per user turn. Prevents a
+    # runaway agent loop if the model keeps calling tools without finishing.
+    MAX_TOOL_ROUNDS = 12
     
     def __init__(self, enable_compression: bool = True, enable_caching: bool = True,
                  connection_pool_size: int = 10, cache_size: int = 100):
@@ -72,8 +76,13 @@ class EnhancedOpenRouterClient:
         self._current_request_thread = None
         self._should_cancel = False
         self._pending_tool_results = []
-        self._original_messages = []
+        self._expected_tool_results = 0
         self._awaiting_tool_continuation = False
+        # Per-turn conversation state, reused verbatim by tool continuations
+        # so the model always sees the original prompt and all prior rounds.
+        self._turn_messages = []
+        self._turn_request_template = {}
+        self._tool_round_count = 0
         
         # Performance optimization settings
         self.enable_compression = enable_compression
@@ -96,11 +105,7 @@ class EnhancedOpenRouterClient:
         
         # Streaming parser for SSE
         self.sse_parser = SSEStreamingParser(chunk_size=4096)
-        
-        # Request deduplication
-        self._pending_requests = {}
-        self._request_lock = threading.Lock()
-        
+
         logger.info(f"EnhancedOpenRouterClient initialized with compression={enable_compression}, "
                    f"caching={enable_caching}, pool_size={connection_pool_size}")
     
@@ -127,32 +132,6 @@ class EnhancedOpenRouterClient:
                     else:
                         self._metrics[metric] += value
     
-    def _get_request_fingerprint(self, request_data: Dict[str, Any]) -> str:
-        """Generate fingerprint for request deduplication."""
-        # Create a stable fingerprint from request data
-        import hashlib
-        fingerprint_data = json.dumps(request_data, sort_keys=True)
-        return hashlib.md5(fingerprint_data.encode()).hexdigest()
-    
-    def _check_duplicate_request(self, fingerprint: str) -> Optional[Dict[str, Any]]:
-        """Check if identical request is already pending."""
-        with self._request_lock:
-            if fingerprint in self._pending_requests:
-                logger.debug(f"Duplicate request detected: {fingerprint}")
-                return self._pending_requests[fingerprint]
-            return None
-    
-    def _register_pending_request(self, fingerprint: str, request_info: Dict[str, Any]):
-        """Register a pending request for deduplication."""
-        with self._request_lock:
-            self._pending_requests[fingerprint] = request_info
-    
-    def _unregister_pending_request(self, fingerprint: str):
-        """Unregister a completed request."""
-        with self._request_lock:
-            if fingerprint in self._pending_requests:
-                del self._pending_requests[fingerprint]
-    
     def send_prompt_request(
         self,
         request_data: Dict[str, Any],
@@ -172,19 +151,22 @@ class EnhancedOpenRouterClient:
             logger.warning("EnhancedOpenRouter client is busy")
             return False
         
-        # Check for duplicate requests
-        request_fingerprint = self._get_request_fingerprint(request_data)
-        duplicate_result = self._check_duplicate_request(request_fingerprint)
-        if duplicate_result:
-            logger.info("Using cached result for duplicate request")
-            if on_complete:
-                on_complete(duplicate_result)
-            return True
-        
         self._is_connecting = True
         self._should_cancel = False
         self._pending_tool_results = []
+        self._expected_tool_results = 0
         self._awaiting_tool_continuation = False
+        self._tool_round_count = 0
+
+        # Snapshot the turn so tool continuations reuse the exact conversation,
+        # model and tool schemas instead of rebuilding with a "Continue" prompt
+        # (which dropped history and caused repetitive tool-call loops).
+        self._turn_messages = [dict(msg) for msg in request_data.get('messages', [])]
+        self._turn_request_template = {
+            'model': request_data.get('model'),
+            'tools': request_data.get('tools'),
+            'tool_choice': request_data.get('tool_choice'),
+        }
         
         self.on_progress_callback = on_progress
         self.on_complete_callback = on_complete
@@ -194,16 +176,10 @@ class EnhancedOpenRouterClient:
         if not hasattr(self.response, 'thinking_content'):
             self.response.thinking_content = ""
         
-        # Register pending request
-        self._register_pending_request(request_fingerprint, {
-            'request_data': request_data,
-            'timestamp': time.time()
-        })
-        
         # Start request in background thread
         request_thread = threading.Thread(
             target=self._make_optimized_request,
-            args=(request_data, request_fingerprint),
+            args=(request_data,),
             daemon=True
         )
         request_thread.start()
@@ -211,7 +187,7 @@ class EnhancedOpenRouterClient:
         
         return True
     
-    def _make_optimized_request(self, request_data: Dict[str, Any], request_fingerprint: str):
+    def _make_optimized_request(self, request_data: Dict[str, Any]):
         """Make optimized HTTP request to OpenRouter API."""
         start_time = time.time()
         
@@ -396,7 +372,6 @@ class EnhancedOpenRouterClient:
         finally:
             self._is_connected = False
             self._is_connecting = False
-            self._unregister_pending_request(request_fingerprint)
     
     def _handle_optimized_streaming_response(self, http_result: Dict[str, Any]):
         """Handle streaming response with optimized SSE parsing."""
@@ -589,6 +564,9 @@ class EnhancedOpenRouterClient:
             logger.warning("No tool calls found in accumulator")
             return
         
+        # Continuation only proceeds once every tool call of this round answered
+        self._expected_tool_results = len(tool_calls)
+        
         # Process each tool call
         for tool_call in tool_calls:
             call_id = tool_call.get('id', '')
@@ -663,13 +641,6 @@ class EnhancedOpenRouterClient:
                         ui_status_message = tool_result if isinstance(tool_result, str) and tool_result.strip() else "Code executed successfully"
                     elif tool_name in ["viewport", "see_viewport", "add_viewport_render", "see_render"]:
                         ui_status_message = "Image captured successfully"
-                    elif tool_name == "query":
-                        tool_result = result_data.get("result", {})
-                        if isinstance(tool_result, dict) and "count" in tool_result:
-                            count = tool_result.get("count", 0)
-                            ui_status_message = f"Found {count} results"
-                        else:
-                            ui_status_message = "Query executed successfully"
                     else:
                         ui_status_message = "Tool executed successfully"
                 else:
@@ -743,7 +714,8 @@ class EnhancedOpenRouterClient:
         import bpy
         
         def check_after_delay():
-            if (self._pending_tool_results and 
+            if (self._pending_tool_results and
+                len(self._pending_tool_results) >= max(self._expected_tool_results, 1) and
                 hasattr(self.response, 'tool_calls') and 
                 self.response.tool_calls and
                 hasattr(self.response, 'tool_call_completed') and
@@ -760,42 +732,63 @@ class EnhancedOpenRouterClient:
         bpy.app.timers.register(check_after_delay, first_interval=0.5)
     
     def _continue_with_tool_results(self):
-        """Continue the conversation by sending tool results."""
+        """Continue the conversation by sending tool results.
+
+        Reuses the turn state snapshotted in send_prompt_request (original
+        messages, model, tool schemas) and appends this round's assistant +
+        tool messages, so the model keeps the full conversation instead of
+        receiving a bare "Continue" prompt with no history.
+        """
         if not self._pending_tool_results:
             logger.debug("No pending tool results to continue with")
             return
         
         try:
-            from ..llm.request_builder import LLMRequestBuilder
-            import bpy
+            # --- Agent loop guard: hard cap on continuation rounds ---
+            self._tool_round_count += 1
+            if self._tool_round_count > self.MAX_TOOL_ROUNDS:
+                logger.error(
+                    f"Tool round limit ({self.MAX_TOOL_ROUNDS}) reached - finishing turn "
+                    f"with {len(self._pending_tool_results)} unanswered tool result(s)")
+                self._pending_tool_results.clear()
+                self._expected_tool_results = 0
+                self._awaiting_tool_continuation = False
+                
+                limit_msg = (
+                    f"I stopped after {self.MAX_TOOL_ROUNDS} tool steps without finishing "
+                    "the task. The scene may be partially updated - please review it and "
+                    "send a follow-up prompt if you want me to continue."
+                )
+                self.response = StreamingResponse()
+                if not hasattr(self.response, 'thinking_content'):
+                    self.response.thinking_content = ""
+                self.response.output_content = limit_msg
+                self.response.is_complete = True
+                self.response.success = True
+                if self.on_complete_callback:
+                    self.on_complete_callback(self.response)
+                return
             
-            context = bpy.context
+            if not self._turn_messages or not self._turn_request_template.get('model'):
+                # Continuation without turn state (e.g. client re-created mid-turn)
+                error_msg = "Conversation state lost - could not continue after tool calls"
+                logger.error(error_msg)
+                self._pending_tool_results.clear()
+                self._expected_tool_results = 0
+                self._awaiting_tool_continuation = False
+                if self.on_error_callback:
+                    self.on_error_callback(error_msg)
+                return
             
-            # Build continuation request (simplified for performance)
-            base_request = LLMRequestBuilder.build_openrouter_request(
-                context=context,
-                prompt="Continue",
-                include_history=False,
-                tool_results=None
-            )
+            messages = self._turn_messages
             
-            # Build messages for continuation
-            messages = []
-            if base_request.get('messages'):
-                system_msg = next((msg for msg in base_request.get('messages', []) 
-                                 if msg.get('role') == 'system'), None)
-                if system_msg:
-                    messages.append(system_msg)
-            
-            messages.append({"role": "user", "content": "Continue"})
-            
-            # Add assistant message with tool calls
+            # Add assistant message with this round's tool calls
             if hasattr(self.response, 'tool_calls') and self.response.tool_calls:
                 assistant_content = getattr(self.response, 'output_content', '') or ''
                 
                 formatted_tool_calls = []
                 for tc in self.response.tool_calls:
-                    call_id = tc.get('id', f"call_{int(time.time() * 1000)}")
+                    call_id = tc.get('id') or f"call_{int(time.time() * 1000)}"
                     formatted_tool_calls.append({
                         "id": call_id,
                         "type": "function",
@@ -812,7 +805,8 @@ class EnhancedOpenRouterClient:
                 }
                 messages.append(assistant_msg)
             
-            # Add tool response messages
+            # Add tool response messages for every call made this round
+            pending_count = len(self._pending_tool_results)
             for tr in self._pending_tool_results:
                 tool_msg = {
                     "role": "tool",
@@ -821,37 +815,40 @@ class EnhancedOpenRouterClient:
                 }
                 messages.append(tool_msg)
             
-            # Clear pending results
-            pending_count = len(self._pending_tool_results)
+            # Clear per-round state
             self._pending_tool_results.clear()
+            self._expected_tool_results = 0
+            self._turn_messages = messages
             
             # Reset response for continuation
             self.response = StreamingResponse()
+            if not hasattr(self.response, 'thinking_content'):
+                self.response.thinking_content = ""
             self._awaiting_tool_continuation = False
             
-            # Make new request
-            self._is_connecting = True
-            self._is_connected = False
-            
+            # Make new request with the same model/tools as the original turn
+            template = self._turn_request_template
             request = {
-                "model": base_request.get('model'),
+                "model": template['model'],
                 "messages": messages,
                 "stream": True
             }
             
-            if 'tools' in base_request:
-                request['tools'] = base_request['tools']
-                request['tool_choice'] = base_request.get('tool_choice', 'auto')
+            if template.get('tools'):
+                request['tools'] = template['tools']
+                request['tool_choice'] = template.get('tool_choice', 'auto')
             
             request_thread = threading.Thread(
                 target=self._make_optimized_request,
-                args=(request, f"continuation_{int(time.time() * 1000)}"),
+                args=(request,),
                 daemon=True
             )
             request_thread.start()
             self._current_request_thread = request_thread
             
-            logger.info(f"Continuing conversation after {pending_count} tool calls")
+            logger.info(
+                f"Continuing conversation after {pending_count} tool calls "
+                f"(round {self._tool_round_count}/{self.MAX_TOOL_ROUNDS})")
             
         except Exception as e:
             logger.error(f"Failed to continue after tool calls: {e}")

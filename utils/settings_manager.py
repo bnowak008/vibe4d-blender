@@ -23,11 +23,13 @@ class SettingsManager:
 
         try:
 
+            from ..llm.models import DEFAULT_MODEL
+
             saved_settings = secure_storage.load_settings()
 
             if saved_settings:
 
-                model = saved_settings.get("model", "gpt-5-mini")
+                model = saved_settings.get("model") or DEFAULT_MODEL
 
                 context.scene.kiln_model = model
 
@@ -46,7 +48,9 @@ class SettingsManager:
         """Save current settings to persistent storage."""
         try:
 
-            current_model = getattr(context.scene, 'kiln_model', 'gpt-5-mini')
+            from ..llm.models import DEFAULT_MODEL
+
+            current_model = getattr(context.scene, 'kiln_model', DEFAULT_MODEL)
 
             settings_data = {
                 "agent_model": current_model,
@@ -84,9 +88,11 @@ class SettingsManager:
         """Clear saved settings and reset to defaults."""
         try:
 
+            from ..llm.models import DEFAULT_MODEL
+
             secure_storage.clear_settings()
 
-            context.scene.kiln_model = "gpt-5-mini"
+            context.scene.kiln_model = DEFAULT_MODEL
 
             logger.info("Global settings cleared and reset to defaults")
             return True

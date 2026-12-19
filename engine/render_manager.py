@@ -142,6 +142,7 @@ class RenderResultManager :
 
 
             logger .info (f"Starting render {render_id} to {output_path}")
+            self ._notify_ui (render_id )
             bpy .ops .render .render (write_still =True )
 
             return render_id 
@@ -152,6 +153,52 @@ class RenderResultManager :
             if on_error :
                 on_error (error_msg )
             return ""
+
+    def get_render_state (self ,render_id :str )->Optional [Dict [str ,Any ]]:
+        """Get a plain-data snapshot of a render for UI display.
+
+        Returns None when the render is unknown (already cleaned up).
+        """
+        render_info =self .active_renders .get (render_id )
+        if not render_info :
+            return None
+
+        try :
+            scene_name =render_info .get ('scene').name if render_info .get ('scene')else ''
+        except Exception :
+            scene_name =''
+        try :
+            camera_name =render_info .get ('camera').name if render_info .get ('camera')else ''
+        except Exception :
+            camera_name =''
+
+        return {
+        'render_id':render_id ,
+        'status':render_info .get ('status','unknown'),
+        'start_time':render_info .get ('start_time',time .time ()),
+        'scene_name':scene_name ,
+        'camera_name':camera_name ,
+        'output_path':render_info .get ('output_path',''),
+        'can_cancel':render_info .get ('status')in ['starting','rendering']
+        }
+
+    def _notify_ui (self ,render_id :str ):
+        """Push a render status change to the UI overlay (best-effort)."""
+        try :
+            state =self .get_render_state (render_id )
+            if not state :
+                return
+
+            from ..ui .advanced .manager import ui_manager
+            if not ui_manager :
+                return
+
+            if state ['status']in ['starting','rendering']:
+                ui_manager ._show_render_progress (state )
+            else :
+                ui_manager ._update_render_status (state )
+        except Exception as e :
+            logger .debug (f"Render progress UI notification skipped: {e}")
 
     def get_render_result (self ,render_id :str )->Optional [Dict [str ,Any ]]:
         """
@@ -193,6 +240,7 @@ class RenderResultManager :
             render_info =self .active_renders [render_id ]
             render_info ['status']='cancelled'
 
+            self ._notify_ui (render_id )
 
             if render_info ['on_error']:
                 render_info ['on_error']("Render cancelled")
@@ -237,6 +285,8 @@ class RenderResultManager :
             if not os .path .exists (output_path ):
                 error_msg ="Render completed but output file not found"
                 logger .error (error_msg )
+                render_info ['status']='error'
+                self ._notify_ui (completed_render )
                 if render_info ['on_error']:
                     render_info ['on_error'](error_msg )
                 self ._cleanup_render (completed_render )
@@ -249,6 +299,7 @@ class RenderResultManager :
                 render_info ['result_data']=result_data 
                 render_info ['status']='complete'
 
+                self ._notify_ui (completed_render )
 
                 if render_info ['on_complete']:
                     render_info ['on_complete'](result_data )
@@ -257,6 +308,8 @@ class RenderResultManager :
             else :
                 error_msg ="Failed to process render result"
                 logger .error (error_msg )
+                render_info ['status']='error'
+                self ._notify_ui (completed_render )
                 if render_info ['on_error']:
                     render_info ['on_error'](error_msg )
 
@@ -278,6 +331,8 @@ class RenderResultManager :
             for render_id ,render_info in list (self .active_renders .items ()):
                 if render_info ['status']=='rendering'and render_info ['scene']==scene :
                     render_info ['status']='cancelled'
+
+                    self ._notify_ui (render_id )
 
                     if render_info ['on_error']:
                         render_info ['on_error']("Render was cancelled")

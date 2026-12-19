@@ -7,6 +7,8 @@ import bpy
 from bpy.props import StringProperty, BoolProperty, IntProperty, EnumProperty, CollectionProperty, FloatProperty
 from bpy.types import Scene, PropertyGroup, WindowManager
 
+from ..llm.models import DEFAULT_MODEL
+
 
 class KILN_ChatMessage(PropertyGroup):
     """Individual chat message for conversation history."""
@@ -84,7 +86,7 @@ def register_properties():
     Scene.kiln_model = StringProperty(
         name="Model",
         description="AI model to use for all interactions",
-        default="gpt-5-mini"
+        default=DEFAULT_MODEL
     )
 
     Scene.kiln_prompt = StringProperty(

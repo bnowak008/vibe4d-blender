@@ -14,12 +14,13 @@ from .token_optimizer import (
     system_message_generator, semantic_history_manager, tool_response_optimizer,
     optimize_request_tokens, TokenUsageStats
 )
+from .models import DEFAULT_MODEL
 
 
 class LLMRequestBuilder :
     """Builds LLM API requests in the required format."""
 
-    DEFAULT_MODEL = "openai/gpt-4o-mini"
+    DEFAULT_MODEL = DEFAULT_MODEL  # canonical constant from llm/models.py
     SOFTWARE_NAME ="blender"
 
     # Standard OpenAI message fields - any other fields will be stripped
@@ -169,8 +170,11 @@ class LLMRequestBuilder :
 
         model_prop =getattr (context .scene ,'kiln_model',LLMRequestBuilder .DEFAULT_MODEL )
 
-
-        instructions =getattr (context .scene ,'kiln_custom_instructions',[])
+        # Registered property is the SINGULAR kiln_custom_instruction StringProperty
+        # (ui/properties.py). Normalize to a list for the system message generator.
+        instruction =getattr (context .scene ,'kiln_custom_instruction','')
+        instruction =(instruction or '').strip ()
+        instructions =[instruction ]if instruction else []
 
         return model_prop ,instructions 
 
@@ -604,6 +608,77 @@ class LLMRequestBuilder :
                     },
                 },
             },
+            {
+                "type": "function",
+                "function": {
+                    "name": "render_async",
+                    "description": "Start a non-blocking background render of the scene. Returns immediately with a render_id - poll with get_render_result. Prefer this over blocking renders for anything but tiny previews.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "scene_name": {
+                                "type": "string",
+                                "description": "Scene to render. Leave empty for the active scene."
+                            },
+                            "camera_name": {
+                                "type": "string",
+                                "description": "Camera to render from. Leave empty for the scene's active camera."
+                            },
+                            "output_path": {
+                                "type": "string",
+                                "description": "Optional file path for the rendered image. Leave empty for an auto-generated path."
+                            }
+                        },
+                        "required": []
+                    },
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "get_render_result",
+                    "description": "Check the status/result of a render started with render_async. Returns status 'rendering' while in progress, or the finished result (image path, dimensions, duration).",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "render_id": {
+                                "type": "string",
+                                "description": "The render_id returned by render_async."
+                            }
+                        },
+                        "required": ["render_id"]
+                    },
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "cancel_render",
+                    "description": "Cancel an in-progress async render started with render_async.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "render_id": {
+                                "type": "string",
+                                "description": "The render_id returned by render_async."
+                            }
+                        },
+                        "required": ["render_id"]
+                    },
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "list_active_renders",
+                    "description": "List all currently active async render operations with their ids and status.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {},
+                        "required": []
+                    },
+                },
+            },
         ]
 
     @staticmethod
@@ -743,14 +818,12 @@ class LLMRequestBuilder :
     def _get_enabled_instructions (context )->List [str ]:
         """Get list of enabled custom instructions."""
         try :
-            instructions =[]
-            custom_instructions =getattr (context .scene ,'kiln_custom_instructions',[])
+            instruction =getattr (context .scene ,'kiln_custom_instruction','')
+            instruction =(instruction or '').strip ()
+            instructions =[instruction ]if instruction else []
 
-            for instruction in custom_instructions :
-                if instruction .enabled and instruction .text .strip ():
-                    instructions .append (instruction .text .strip ())
-
-            logger .debug (f"Found {len(instructions)} enabled custom instructions")
+            total_chars =sum (len (text )for text in instructions )
+            logger .debug (f"Found {len(instructions)} enabled custom instructions ({total_chars} chars)")
             return instructions 
 
         except Exception as e :
@@ -759,15 +832,25 @@ class LLMRequestBuilder :
 
     @staticmethod 
     def _get_enabled_instructions_from_collection (custom_instructions )->List [str ]:
-        """Get list of enabled custom instructions from a specific collection."""
+        """Normalize instructions to a list of non-empty strings.
+
+        Accepts plain strings (current singular property) as well as legacy
+        items with .enabled/.text attributes.
+        """
         try :
             instructions =[]
 
-            for instruction in custom_instructions :
-                if instruction .enabled and instruction .text .strip ():
-                    instructions .append (instruction .text .strip ())
+            for instruction in custom_instructions or []:
+                if isinstance (instruction ,str ):
+                    if instruction .strip ():
+                        instructions .append (instruction .strip ())
+                    continue
 
-            logger .debug (f"Found {len(instructions)} enabled custom instructions from collection")
+                if getattr (instruction ,'enabled',True )and str (getattr (instruction ,'text','')).strip ():
+                    instructions .append (str (instruction .text ).strip ())
+
+            total_chars =sum (len (text )for text in instructions )
+            logger .debug (f"Found {len(instructions)} enabled custom instructions ({total_chars} chars)")
             return instructions 
 
         except Exception as e :
