@@ -1,9 +1,8 @@
 # Plan: Local LLM Support + Improvements
 
 Status: APPROVED FOR IMPLEMENTATION (not started)
-Branch: start from HEAD (b619944). `dev` == `openrouter` == `origin/openrouter` ==
-`origin/dev` (0 ahead). The former 16-file working-tree cleanup is already committed
-as b619944 (websocket removal, error-recovery wiring, history optimization).
+Branch: start from `openrouter` (5 commits ahead of origin/openrouter). Commit the
+16-file working-tree cleanup FIRST (Phase 0).
 
 Scope notes:
 - The wire protocol is already OpenAI-compatible (`/chat/completions`, `/models`,
@@ -20,14 +19,15 @@ Scope notes:
 
 ---
 
-## Phase 0 — Pre-flight verification (do first)
+## Phase 0 — Stabilize the working tree (do first)
 
-- [ ] Smoke-test HEAD in Blender (validates b619944 at runtime: websocket client
-      removal, error_recovery wiring, history auto-optimization): rebuild
-      `dist/vibe4d.zip` via `python3 build.py`, install, smoke chat.
-- [ ] Delete stale artifacts: root `__pycache__/*.pyc` (incl. test_phase3_* pyc),
-      `.pytest_cache/`.
-- [ ] Create feature branch `feat/local-llm` from HEAD.
+- [ ] Verify in Blender that the current uncommitted changes run clean
+      (websocket client removal, error_recovery wiring, history auto-optimization):
+      `dist/vibe4d.zip` rebuild via `python3 build.py`, install, smoke chat.
+- [ ] Commit the 16 modified files as one coherent commit (or 2–3 logical ones:
+      websocket-removal / error-recovery-wiring / history-optimization).
+- [ ] Delete stale artifacts: root `__pycache__/test_phase3_*.pyc`, `.pytest_cache/`.
+- [ ] Create feature branch `feat/local-llm` from `openrouter` HEAD.
 
 ## Phase 1 — Hygiene & dead-code removal (low risk, high value)
 
@@ -36,8 +36,8 @@ Scope notes:
     crash Blender's Python if ever imported)
   - utils/async_storage.py (768 lines; get_async_storage never called)
   - packages/websocket/ (vendored; only consumer api/websocket_client.py was
-    deleted in b619944) — NOTE: only ~504 KB; the ~73 MB zip is mostly fonts.
-    Delete for cleanliness, not size; re-measure after.
+    already deleted in the working tree) — also removes most of the 76 MB zip
+    weight contributed by fonts+websocket; re-measure after.
 - [ ] Delete Emalak relics ONLY IF confirmed nothing user-facing breaks
       (grep before each deletion):
   - api/client.py (api.emalakai.com license/usage client) — BUT note it is used
@@ -48,11 +48,10 @@ Scope notes:
   - api/bridge.py + operators/bridge.py (legacy Chainlit bridge; unauthenticated
     localhost:8765 that returns the OpenRouter key via get_settings,
     bridge.py:196-260). Remove from operators/__init__.py:5,17.
-- [ ] Finish .gitignore (now 4 lines; `.agent/.data` added in b619944): add
-      `dist/`, `.pytest_cache/`, `*.pyc`, keep `.idea`.
+- [ ] Rewrite .gitignore (currently 3 lines): add `dist/`, `.pytest_cache/`,
+      `*.pyc`, `.agent/.data/`, keep `.idea`.
 - [ ] Stop tracking dist/vibe4d.zip: `git rm --cached dist/vibe4d.zip`.
-      (b619944 re-committed the 73 MB artifact — the git-filter-repo history purge
-      is now more justified; optional, needs user approval.)
+      (Optional, needs user approval: git-filter-repo to purge 76 MB from history.)
 - [ ] Unify version string: bl_info (0,3,0) vs User-Agent 'Vibe4D-Blender-Addon/0.0.4'
       (api/client.py:48 — deleted with client) and 'Vibe4D-Blender-Addon/1.0'
       (api/optimized_client.py:329). Single VIBE4D_VERSION constant in __init__.py,
@@ -70,13 +69,10 @@ Scope notes:
       system_message_generator (token_optimizer.py:97-99 already renders the list).
       Add a debug log of instruction char count.
 - [ ] **Default model chaos** (first-run may 404):
-  - ui/properties.py:87 vibe4d_model default "gpt-5-mini" — the PRIMARY first-run
-    default; must change alongside the others
   - request_builder.py:22 DEFAULT_MODEL = "openai/gpt-4o-mini"
   - settings_manager.py:30,49,89 default "gpt-5-mini" (NOT a valid OpenRouter id —
     OpenRouter ids are provider-prefixed)
-  - manager.py:478 fallback "gpt-4o-mini" (also missing prefix); manager.py:1638-1639
-    alias map "GPT 5 Mini" → "gpt-5-mini" (prefix the ids or drop the map)
+  - manager.py:478 fallback "gpt-4o-mini" (also missing prefix)
   - model_selector.py:43-48 falls back to stale llm/models.py (Claude 3-era list)
   Fix: single DEFAULT_MODEL = "openai/gpt-4o-mini" constant used everywhere;
   refresh or regenerate llm/models.py fallback list (or drop it and show an empty
@@ -214,21 +210,11 @@ llama-server :8080/v1, vLLM :8000/v1).
   hermes, llama-3.1-70b+).
 - Phase 1 deletions depend on Phase 3.5 for the connectivity call sites — order
   matters; do 3.5 before deleting api/client.py.
-- The former 16-file working-tree churn (manager.py/storage.py/history_manager.py,
-  same files this plan edits) is committed in b619944 — conflict risk resolved;
-  still run the Phase 0 smoke test before building on it.
+- The 16 uncommitted files touch manager.py/storage.py/history_manager.py — the
+  same files this plan edits. Land Phase 0 first to avoid conflicts.
 - Chat-history migration (Phase 4.1) needs a one-time import path for existing
   in-.blend history.
 
 ## Validation log
-
-- Pre-implementation audit (at b619944): ~25 line-number anchors re-verified and
-  found accurate — enhanced_openrouter_client.py :64/:69/:130-154/:166/:223/:227/
-  :441/:471/:490/:556/:666/:762/:963/:980/:1005/:1016; request_builder.py
-  :22/:173/:289/:380/:610/:747; optimized_client.py :278-284/:310/:329;
-  properties.py :163; tools.py :34-52 (17 handlers); model_selector.py :24-25/:43-48;
-  no_connection_view.py :196-234/:284; api/client.py :48; zero importers for
-  performance_autotuner / async_storage / websocket_client. Phase 0 rewritten:
-  working-tree cleanup already committed (b619944); all branches synced with origin.
 
 (to be filled during implementation)
