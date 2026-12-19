@@ -307,21 +307,38 @@ llama-server :8080/v1, vLLM :8000/v1).
 
 ## Phase 4 — Secondary improvements (batch after feature lands)
 
-- [ ] Chat storage out of .blend: history + base64 image_data live in
-      Scene CollectionProperty (ui/properties.py:138-151) → bloats .blend files and
-      is per-scene. Migrate to config-dir storage (utils/storage.py pattern);
-      keep scene props as cache. Touch: utils/history_manager.py (840+ lines,
-      recently changed — rebase carefully), operators/history.py, ui_factory.
-- [ ] Rename SecureStorage→LocalConfigStorage OR move keys to `keyring` when
-      importable (fallback plaintext) — storage.py:26,440-480 is plaintext JSON.
-- [ ] Dedupe: operators/viewport_button.py vs ui/advanced/viewport_button.py;
-      ui/panels.py vs ui/advanced/panels.py; manager._handle_auth_submit
-      (manager.py:1651-1666, validates nothing — remove or delegate to auth_view).
-- [ ] settings_manager.save_settings redundant keys (agent_model/ask_model/model/
-      mode all identical, settings_manager.py:51-56) — collapse to {model, provider}.
-- [ ] Run `black` deliberately once over api/ engine/ llm/ utils/ (files like
-      api/client.py and engine/executor.py contain machine-mangled spacing
-      `self .x`); commit as single formatting-only commit to keep history blameable.
+- [x] 4.1 Chat storage out of .blend (2026-12-19): canonical store is now
+      `chat_history.json` in the config dir (`LocalConfigStorage.
+      save/load/clear_chat_history`, atomic 0600 write). Scene
+      CollectionProperty stays as the live in-session cache;
+      `history_manager._persist()` runs after every mutation
+      (add/error/tool-insert/truncate/edit/clear/switch/create/optimize/
+      cleanup), `ensure_loaded()` rehydrates on every `load_post` and imports
+      legacy in-.blend collections once (also merges legacy messages that
+      predate an existing store). `save_pre`/`save_post` handlers park the
+      cache outside the scene during saves so .blend files stay lean;
+      File→New now rehydrates instead of wiping history. Fixed
+      `KILN_OT_clear_chat_messages` (called a nonexistent method; now
+      `history_manager.clear_all_messages`) and deleted
+      `KILN_OT_clear_mode_chat_messages` (dead agent/ask-mode relic, also
+      called a nonexistent method).
+- [x] 4.2 Rename SecureStorage→LocalConfigStorage (DONE, 69a054a):
+      `LocalConfigStorage`/`config_storage` everywhere; docstrings made
+      honest about plaintext JSON; config dir now chmod 0700 (files already
+      0600 via `_atomic_write`). Keyring skipped: not available in Blender's
+      bundled Python.
+- [x] 4.3 Dedupe dead code (DONE, df582cc): deleted
+      operators/viewport_button.py, operators/debug.py,
+      ui/advanced/panels.py (empty stub); removed
+      manager._handle_auth_submit/_handle_get_license/_authenticate_success
+      and their unconsumed factory kwargs (auth_view owns the flow).
+- [x] 4.4 settings_manager redundant keys (DONE, 7ef2bf9):
+      agent_model/ask_model/mode collapsed into a single `model` key with
+      legacy fallback on load; DEFAULT_MODEL imported function-locally to
+      avoid the utils<->llm cycle.
+- [x] 4.5 `black` over api/ engine/ llm/ utils/ (DONE, 9a96f1f):
+      formatting-only commit, run before functional edits so blame stays
+      useful.
 
 ## Phase 5 — Docs & guardrails
 
@@ -350,11 +367,18 @@ llama-server :8080/v1, vLLM :8000/v1).
 - The former 16 uncommitted files are now committed (tree clean on `dev`);
   storage.py/history_manager.py/manager.py were just touched by the rename —
   rebase Phase 3/4 edits onto kiln_* names.
-- Chat-history migration (Phase 4.1) needs a one-time import path for existing
-  in-.blend history.
+- Chat-history migration (Phase 4.1) DONE — one-time import path implemented:
+  legacy in-.blend collections are imported into chat_history.json on first
+  load, and a legacy blend opened against an existing store merges any
+  message IDs the store doesn't know yet.
 
 ## Validation log
 
+- 2026-12-19 Phase 4 complete. .tmp/chat_history_smoke.py: 25/25 (storage
+  round-trip, hydrate, unknown-chat reset, legacy import, upgrade merge,
+  clear_all, corrupt-file recovery). .tmp/settings_keys_check.py 9/9;
+  .tmp/provider_smoke.py ALL PASS; `compileall` exit 0 across all packages.
+  Manual Blender session check still pending for save_pre/save_post round-trip.
 - 2026-02-06 pre-plan research completed (line numbers in this plan are from
   `openrouter` HEAD; working tree = openrouter HEAD + uncommitted cleanup).
 - Plan written; implementation starts at Phase 0.

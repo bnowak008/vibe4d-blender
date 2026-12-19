@@ -1024,20 +1024,13 @@ class MainView(BaseView):
 
                 if file_new_just_happened:
 
-                    all_chat_messages = context.scene.kiln_chat_messages
-                    if len(all_chat_messages) > 0:
+                    # Chat history now lives in the config dir, not the .blend:
+                    # a new file rehydrates the global history instead of wiping it.
+                    from ....utils.history_manager import history_manager
 
-                        context.scene.kiln_chat_messages.clear()
-                        context.scene.kiln_current_chat_id = ""
-                        context.scene.kiln_current_text_input = ""
+                    history_manager.ensure_loaded(context)
 
-                        message_scrollview = self.get_message_scrollview()
-                        if message_scrollview:
-                            message_scrollview.clear_children()
-                            self._show_empty_chat_message(message_scrollview)
-
-                        return
-                    else:
+                    if len(context.scene.kiln_chat_messages) == 0:
 
                         message_scrollview = self.get_message_scrollview()
                         if message_scrollview:

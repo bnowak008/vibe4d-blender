@@ -26,6 +26,7 @@ from . import utils
 from .utils.instructions_manager import instruction_manager
 from .utils.logger import logger
 from .utils.settings_manager import settings_manager
+from .utils.history_manager import history_manager
 
 execute = api.execute
 scene_context = api.scene_context
@@ -56,6 +57,55 @@ def load_auth_and_settings_on_file_load(file):
         logger.debug(f"Failed to load settings/instructions on file load: {str(e)}")
 
 
+@persistent
+def load_chat_history_on_file_load(file):
+    """Rehydrate the in-scene chat cache from chat_history.json on every load.
+
+    Chat history now lives in the config dir instead of the .blend, so each
+    opened file gets the same global conversation history.
+    """
+    try:
+        if bpy.context.scene:
+            history_manager.ensure_loaded(bpy.context)
+    except Exception as e:
+        logger.error(f"Failed to load chat history on file load: {str(e)}")
+
+
+# Held only for the duration of a save so chat messages stay out of .blend files.
+_chat_history_backup = []
+
+
+@persistent
+def strip_chat_history_on_save_pre(context):
+    """Park chat messages out of the scene so saved .blend files stay lean."""
+    global _chat_history_backup
+    try:
+        scene = getattr(context, "scene", None) or getattr(bpy.context, "scene", None)
+        if scene is None:
+            return
+        history_manager._persist(context)
+        _chat_history_backup = history_manager.snapshot_messages(context)
+        if _chat_history_backup:
+            for i in reversed(range(len(scene.kiln_chat_messages))):
+                scene.kiln_chat_messages.remove(i)
+    except Exception as e:
+        logger.error(f"Failed to strip chat history before save: {str(e)}")
+
+
+@persistent
+def restore_chat_history_on_save_post(context):
+    """Put chat messages back into the scene after a save."""
+    global _chat_history_backup
+    if not _chat_history_backup:
+        return
+    try:
+        history_manager.replace_messages(context, _chat_history_backup)
+    except Exception as e:
+        logger.error(f"Failed to restore chat history after save: {str(e)}")
+    finally:
+        _chat_history_backup = []
+
+
 
 
 def register():
@@ -71,6 +121,15 @@ def register():
 
         if load_auth_and_settings_on_file_load not in bpy.app.handlers.load_post:
             bpy.app.handlers.load_post.append(load_auth_and_settings_on_file_load)
+
+        if load_chat_history_on_file_load not in bpy.app.handlers.load_post:
+            bpy.app.handlers.load_post.append(load_chat_history_on_file_load)
+
+        if strip_chat_history_on_save_pre not in bpy.app.handlers.save_pre:
+            bpy.app.handlers.save_pre.append(strip_chat_history_on_save_pre)
+
+        if restore_chat_history_on_save_post not in bpy.app.handlers.save_post:
+            bpy.app.handlers.save_post.append(restore_chat_history_on_save_post)
 
         try:
             # Try to load settings if context is available
@@ -101,11 +160,21 @@ def unregister():
             if bpy.context.scene:
                 settings_manager.save_settings(bpy.context)
                 instruction_manager.save_instruction(bpy.context)
+                history_manager._persist(bpy.context)
         except Exception as e:
             logger.debug(f"Failed to save settings/instructions on unregister: {str(e)}")
 
         if load_auth_and_settings_on_file_load in bpy.app.handlers.load_post:
             bpy.app.handlers.load_post.remove(load_auth_and_settings_on_file_load)
+
+        if load_chat_history_on_file_load in bpy.app.handlers.load_post:
+            bpy.app.handlers.load_post.remove(load_chat_history_on_file_load)
+
+        if strip_chat_history_on_save_pre in bpy.app.handlers.save_pre:
+            bpy.app.handlers.save_pre.remove(strip_chat_history_on_save_pre)
+
+        if restore_chat_history_on_save_post in bpy.app.handlers.save_post:
+            bpy.app.handlers.save_post.remove(restore_chat_history_on_save_post)
 
         utils.unregister()
         engine.unregister()

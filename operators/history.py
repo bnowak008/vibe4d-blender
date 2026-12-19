@@ -29,43 +29,6 @@ class KILN_OT_clear_chat_messages(Operator):
             return {'CANCELLED'}
 
 
-class KILN_OT_clear_mode_chat_messages(Operator):
-    bl_idname = "kiln.clear_mode_chat_messages"
-    bl_label = "Clear Mode Chat Messages"
-    bl_description = "Clear chat messages for the current mode"
-    bl_options = {'REGISTER', 'UNDO'}
-
-    mode: bpy.props.EnumProperty(
-        name="Mode",
-        description="Mode to clear chat messages for",
-        items=[
-            ('agent', 'Agent', 'Clear agent mode chat messages'),
-            ('ask', 'Ask', 'Clear ask mode chat messages')
-        ],
-        default='agent'
-    )
-
-    def invoke(self, context, event):
-
-        return context.window_manager.invoke_confirm(self, event)
-
-    def execute(self, context):
-
-        try:
-
-            history_manager.clear_session_messages(context, self.mode)
-
-            mode_text = "agent" if self.mode == 'agent' else "ask"
-            self.report({'INFO'}, f"Cleared {mode_text} mode chat messages")
-
-            return {'FINISHED'}
-
-        except Exception as e:
-            logger.error(f"Failed to clear {self.mode} chat messages: {str(e)}")
-            self.report({'ERROR'}, f"Failed to clear chat messages: {str(e)}")
-            return {'CANCELLED'}
-
-
 class KILN_OT_clear_current_chat_session(Operator):
     bl_idname = "kiln.clear_current_chat"
     bl_label = "Clear Current Chat"
@@ -148,7 +111,6 @@ class KILN_OT_stop_generation(Operator):
 
 classes = [
     KILN_OT_clear_chat_messages,
-    KILN_OT_clear_mode_chat_messages,
     KILN_OT_clear_current_chat_session,
     KILN_OT_start_new_chat,
     KILN_OT_stop_generation,

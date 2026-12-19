@@ -65,6 +65,7 @@ class LocalConfigStorage:
         self.settings_file = self.config_dir / "settings.json"
         self.openrouter_file = self.config_dir / "openrouter.json"
         self.provider_file = self.config_dir / "provider.json"
+        self.chat_history_file = self.config_dir / "chat_history.json"
 
         self._migrate_legacy_config_dir()
         self.config_dir.mkdir(parents=True, exist_ok=True)
@@ -568,6 +569,57 @@ class LocalConfigStorage:
             logger.error(f"Failed to clear settings: {str(e)}")
             return False
 
+    # ==================== CHAT HISTORY ====================
+
+    def save_chat_history(self, data: dict) -> bool:
+        """Persist the chat history snapshot to chat_history.json.
+
+        Args:
+            data: {"messages": [...], "chats": [...], "current_chat_id": str}
+
+        Returns:
+            bool: success.
+        """
+        try:
+            return self._atomic_write(self.chat_history_file, data)
+        except Exception as e:
+            logger.error(f"Failed to save chat history: {str(e)}")
+            return False
+
+    def load_chat_history(self) -> Optional[dict]:
+        """Load the persisted chat history snapshot.
+
+        Returns:
+            Optional[dict]: the snapshot, or None when nothing is stored
+            or the file is unreadable.
+        """
+        try:
+            if not self.chat_history_file.exists():
+                return None
+            with open(self.chat_history_file, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict) and isinstance(data.get("messages"), list):
+                return data
+            logger.warning("chat_history.json has an unexpected shape; ignoring")
+            return None
+        except Exception as e:
+            logger.error(f"Failed to load chat history: {str(e)}")
+            return None
+
+    def clear_chat_history(self) -> bool:
+        """Delete the persisted chat history.
+
+        Returns:
+            bool: True if no history file remains afterwards.
+        """
+        try:
+            if self.chat_history_file.exists():
+                self.chat_history_file.unlink()
+            return True
+        except Exception as e:
+            logger.error(f"Failed to clear chat history: {str(e)}")
+            return False
+
     def save_openrouter_api_key(self, api_key: str) -> bool:
         """Save OpenRouter API key (plaintext JSON, 0600 — see class docstring)."""
         try:
@@ -876,6 +928,7 @@ def reset_storage(preserve_config: bool = True) -> bool:
         storage.credentials_file,
         storage.instructions_file,
         storage.settings_file,
+        storage.chat_history_file,
     ]
     if not preserve_config:
         files.append(storage.openrouter_file)

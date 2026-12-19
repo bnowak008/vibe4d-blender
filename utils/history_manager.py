@@ -14,6 +14,7 @@ import bpy
 
 from .logger import logger
 from .history_optimizer import history_optimizer, ChatMessage, ChatSession
+from .storage import config_storage
 
 
 class HistoryManager:
@@ -28,6 +29,136 @@ class HistoryManager:
         self._message_count = 0
         self._last_optimization = 0
         logger.info("HistoryManager initialized with optimization support")
+
+    # ==================== FILE PERSISTENCE (config dir) ====================
+
+    _PERSISTED_FIELDS = (
+        "chat_id",
+        "role",
+        "content",
+        "timestamp",
+        "message_id",
+        "tool_calls_json",
+        "image_data",
+        "tool_call_id",
+    )
+
+    def _serialize_message(self, msg) -> Dict[str, Any]:
+        """Convert one message collection item into a JSON-safe dict."""
+        return {field: getattr(msg, field, "") for field in self._PERSISTED_FIELDS}
+
+    def snapshot_messages(self, context) -> List[Dict[str, Any]]:
+        """Serialize the live message collection (no storage side effects)."""
+        try:
+            return [
+                self._serialize_message(msg)
+                for msg in context.scene.kiln_chat_messages
+            ]
+        except Exception as e:
+            logger.error(f"Failed to snapshot chat messages: {str(e)}")
+            return []
+
+    def replace_messages(self, context, messages: List[Dict[str, Any]]) -> None:
+        """Replace the live message collection with serialized messages."""
+        try:
+            collection = context.scene.kiln_chat_messages
+            for i in reversed(range(len(collection))):
+                collection.remove(i)
+            for raw in messages or []:
+                if not isinstance(raw, dict):
+                    continue
+                msg = collection.add()
+                for field in self._PERSISTED_FIELDS:
+                    value = raw.get(field, "")
+                    if not isinstance(value, str):
+                        value = str(value)
+                    if field == "role" and value not in (
+                        "system",
+                        "user",
+                        "assistant",
+                        "tool",
+                        "error",
+                    ):
+                        value = "user"
+                    setattr(msg, field, value)
+        except Exception as e:
+            logger.error(f"Failed to replace chat messages: {str(e)}")
+
+    def _persist(self, context) -> bool:
+        """Write the live message collection to chat_history.json (best effort)."""
+        try:
+            current_chat_id = getattr(context.scene, "kiln_current_chat_id", "")
+            return config_storage.save_chat_history(
+                {
+                    "version": 1,
+                    "current_chat_id": current_chat_id,
+                    "messages": self.snapshot_messages(context),
+                }
+            )
+        except Exception as e:
+            logger.error(f"Failed to persist chat history: {str(e)}")
+            return False
+
+    def ensure_loaded(self, context) -> None:
+        """Hydrate the live message collection from chat_history.json.
+
+        The JSON file under the config dir is the canonical chat store; the
+        scene collection is only a live cache that is rehydrated on file
+        load. When no store exists yet but the scene still carries a legacy
+        in-.blend message collection (pre-4.1 files), that history is
+        imported into storage once.
+        """
+        try:
+            scene = getattr(context, "scene", None)
+            if scene is None:
+                return
+
+            stored = config_storage.load_chat_history()
+            if stored is None:
+                if len(scene.kiln_chat_messages) > 0:
+                    logger.info(
+                        "Importing legacy in-.blend chat history into config storage"
+                    )
+                    self._persist(context)
+                else:
+                    scene.kiln_current_chat_id = ""
+                return
+
+            messages = list(stored.get("messages", []))
+            known_ids = {
+                m.get("message_id") for m in messages if isinstance(m, dict)
+            }
+            for msg in scene.kiln_chat_messages:
+                # Pick up legacy messages from an older .blend that are not
+                # in the config-dir store yet (one-time upgrade import).
+                if msg.message_id and msg.message_id not in known_ids:
+                    messages.append(self._serialize_message(msg))
+                    known_ids.add(msg.message_id)
+
+            self.replace_messages(context, messages)
+
+            current_chat_id = stored.get("current_chat_id") or ""
+            chat_ids = {m.get("chat_id") for m in messages if isinstance(m, dict)}
+            if current_chat_id not in chat_ids:
+                current_chat_id = ""
+            scene.kiln_current_chat_id = current_chat_id
+            logger.info(
+                f"Chat history hydrated from config storage ({len(messages)} message(s))"
+            )
+        except Exception as e:
+            logger.error(f"Failed to load chat history: {str(e)}")
+
+    def clear_all_messages(self, context) -> None:
+        """Delete every chat's messages from both the live cache and storage."""
+        try:
+            self.replace_messages(context, [])
+            context.scene.kiln_current_chat_id = ""
+            context.scene.kiln_current_text_input = ""
+            self._unsent_text_per_chat.clear()
+            config_storage.clear_chat_history()
+            logger.info("All chat messages cleared")
+        except Exception as e:
+            logger.error(f"Failed to clear all chat messages: {str(e)}")
 
     def save_unsent_text(self, context, chat_id: str = None, text: str = None):
         """Save unsent text for a specific chat."""
@@ -112,6 +243,8 @@ class HistoryManager:
             context.scene.kiln_current_text_input = ""
 
             self.clear_unsent_text(context, chat_id)
+
+            self._persist(context)
 
             return chat_id
 
@@ -202,6 +335,8 @@ class HistoryManager:
                     logger.warning(f"Automatic optimization failed: {str(opt_e)}")
                 self._last_optimization = self._message_count
 
+            self._persist(context)
+
             return True
 
         except Exception as e:
@@ -222,6 +357,7 @@ class HistoryManager:
             new_message.message_id = f"error_{int(datetime.now().timestamp() * 1000)}"
 
             logger.debug(f"Added error message to chat {chat_id}")
+            self._persist(context)
             return True
 
         except Exception as e:
@@ -399,6 +535,8 @@ class HistoryManager:
 
             self.restore_unsent_text(context, chat_id)
 
+            self._persist(context)
+
             logger.info(f"🔍 Switched to chat: {chat_id} in scene '{scene_name}'")
 
         except Exception as e:
@@ -469,6 +607,8 @@ class HistoryManager:
                 f"Cleared {len(messages_to_remove)} messages from chat {chat_id}"
             )
 
+            self._persist(context)
+
         except Exception as e:
             logger.error(f"Failed to clear chat: {str(e)}")
 
@@ -524,6 +664,7 @@ class HistoryManager:
             logger.info(
                 f"Added {role} message after tool response {tool_call_id} at position {target_index}"
             )
+            self._persist(context)
             return True
 
         except Exception as e:
@@ -571,6 +712,7 @@ class HistoryManager:
             logger.info(
                 f"Truncated {len(messages_to_remove)} messages after message {message_id} in chat {chat_id}"
             )
+            self._persist(context)
             return True
 
         except Exception as e:
@@ -628,6 +770,7 @@ class HistoryManager:
                     logger.info(
                         f"Updated message {message_id} content in chat {chat_id}"
                     )
+                    self._persist(context)
                     return True
 
             logger.warning(f"Message with ID {message_id} not found in chat {chat_id}")
@@ -691,6 +834,7 @@ class HistoryManager:
                     if not hasattr(msg, "edited_at"):
                         msg.edited_at = True
                     logger.info(f"Marked message {message_id} as edited")
+                    self._persist(context)
                     return True
 
             logger.warning(f"Message with ID {message_id} not found in chat {chat_id}")
@@ -836,6 +980,7 @@ class HistoryManager:
                 stats["optimized"] = True
                 stats["pruned_count"] = pruned_count
                 stats["message_count"] = len(optimized_messages)
+                self._persist(context)
                 return stats
             else:
                 logger.debug(
@@ -952,6 +1097,7 @@ class HistoryManager:
 
             if archived_count > 0:
                 logger.info(f"Archived {archived_count} old chats")
+                self._persist(context)
 
             return archived_count
 
