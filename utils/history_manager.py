@@ -33,7 +33,7 @@ class HistoryManager:
         """Save unsent text for a specific chat."""
         try:
             if not chat_id:
-                chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
+                chat_id = getattr(context.scene, "kiln_current_chat_id", "")
 
             if not chat_id:
                 logger.debug("No chat ID available to save unsent text")
@@ -46,7 +46,9 @@ class HistoryManager:
 
             context.scene.kiln_current_text_input = text
 
-            logger.debug(f"Saved unsent text for chat {chat_id}: '{text[:50]}...' ({len(text)} chars)")
+            logger.debug(
+                f"Saved unsent text for chat {chat_id}: '{text[:50]}...' ({len(text)} chars)"
+            )
 
         except Exception as e:
             logger.error(f"Failed to save unsent text: {str(e)}")
@@ -55,7 +57,7 @@ class HistoryManager:
         """Restore unsent text for a specific chat."""
         try:
             if not chat_id:
-                chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
+                chat_id = getattr(context.scene, "kiln_current_chat_id", "")
 
             if not chat_id:
                 logger.debug("No chat ID available to restore unsent text")
@@ -65,7 +67,8 @@ class HistoryManager:
             context.scene.kiln_current_text_input = saved_text
 
             logger.debug(
-                f"Restored unsent text for chat {chat_id}: '{saved_text[:50]}...' ({len(saved_text)} chars)")
+                f"Restored unsent text for chat {chat_id}: '{saved_text[:50]}...' ({len(saved_text)} chars)"
+            )
 
         except Exception as e:
             logger.error(f"Failed to restore unsent text: {str(e)}")
@@ -74,7 +77,7 @@ class HistoryManager:
         """Clear unsent text for a specific chat."""
         try:
             if not chat_id:
-                chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
+                chat_id = getattr(context.scene, "kiln_current_chat_id", "")
 
             if not chat_id:
                 logger.debug("No chat ID available to clear unsent text")
@@ -93,14 +96,16 @@ class HistoryManager:
     def create_new_chat(self, context) -> str:
         """Create a new empty chat and return its ID."""
         try:
-            scene_name = context.scene.name if context.scene else 'None'
+            scene_name = context.scene.name if context.scene else "None"
             logger.info(f"🔍 Creating new chat for scene '{scene_name}'")
 
-            current_chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
+            current_chat_id = getattr(context.scene, "kiln_current_chat_id", "")
             if current_chat_id:
                 self.save_unsent_text(context, current_chat_id)
 
-            chat_id = f"chat_{int(datetime.now().timestamp() * 1000)}_{str(uuid.uuid4())[:8]}"
+            chat_id = (
+                f"chat_{int(datetime.now().timestamp() * 1000)}_{str(uuid.uuid4())[:8]}"
+            )
 
             context.scene.kiln_current_chat_id = chat_id
 
@@ -117,20 +122,28 @@ class HistoryManager:
 
     def get_current_chat_id(self, context) -> str:
         """Get current chat ID, or create one if none exists."""
-        scene_name = context.scene.name if context.scene else 'None'
-        chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
+        scene_name = context.scene.name if context.scene else "None"
+        chat_id = getattr(context.scene, "kiln_current_chat_id", "")
 
-        logger.debug(f"🔍 get_current_chat_id called for scene '{scene_name}', found chat_id: '{chat_id}'")
+        logger.debug(
+            f"🔍 get_current_chat_id called for scene '{scene_name}', found chat_id: '{chat_id}'"
+        )
 
         if not chat_id:
 
-            logger.debug(f"🔍 No chat ID found, searching for latest chat in scene '{scene_name}'")
+            logger.debug(
+                f"🔍 No chat ID found, searching for latest chat in scene '{scene_name}'"
+            )
             chat_id = self._find_latest_chat_for_scene(context)
             if not chat_id:
-                logger.debug(f"🔍 No latest chat found, creating new chat for scene '{scene_name}'")
+                logger.debug(
+                    f"🔍 No latest chat found, creating new chat for scene '{scene_name}'"
+                )
                 chat_id = self.create_new_chat(context)
             else:
-                logger.debug(f"🔍 Found latest chat '{chat_id}', setting as current for scene '{scene_name}'")
+                logger.debug(
+                    f"🔍 Found latest chat '{chat_id}', setting as current for scene '{scene_name}'"
+                )
                 context.scene.kiln_current_chat_id = chat_id
 
                 self.restore_unsent_text(context, chat_id)
@@ -138,8 +151,15 @@ class HistoryManager:
         logger.debug(f"🔍 Returning chat_id: '{chat_id}' for scene '{scene_name}'")
         return chat_id
 
-    def add_message(self, context, role: str, content: str, tool_calls: List[Dict] = None, image_data: str = None,
-                    tool_call_id: str = None) -> bool:
+    def add_message(
+        self,
+        context,
+        role: str,
+        content: str,
+        tool_calls: List[Dict] = None,
+        image_data: str = None,
+        tool_call_id: str = None,
+    ) -> bool:
         """Add a message to the current chat with automatic optimization."""
         try:
             chat_id = self.get_current_chat_id(context)
@@ -162,12 +182,17 @@ class HistoryManager:
                 new_message.tool_call_id = tool_call_id
 
             logger.debug(f"Added {role} message to chat {chat_id}")
-            
+
             # Increment message count and check if optimization is needed
             self._message_count += 1
-            if self._message_count - self._last_optimization >= self._optimization_interval:
+            if (
+                self._message_count - self._last_optimization
+                >= self._optimization_interval
+            ):
                 # Run optimization in background (don't block UI)
-                logger.info(f"Triggering automatic history optimization after {self._message_count} messages")
+                logger.info(
+                    f"Triggering automatic history optimization after {self._message_count} messages"
+                )
                 try:
                     # Only optimize if we have many messages
                     total_messages = len(chat_messages)
@@ -176,7 +201,7 @@ class HistoryManager:
                 except Exception as opt_e:
                     logger.warning(f"Automatic optimization failed: {str(opt_e)}")
                 self._last_optimization = self._message_count
-            
+
             return True
 
         except Exception as e:
@@ -214,8 +239,10 @@ class HistoryManager:
                 return []
 
             chat_messages = context.scene.kiln_chat_messages
-            
-            logger.debug(f"🔍 get_chat_messages: Filtering {len(chat_messages)} total messages for chat_id='{chat_id}'")
+
+            logger.debug(
+                f"🔍 get_chat_messages: Filtering {len(chat_messages)} total messages for chat_id='{chat_id}'"
+            )
 
             indexed_messages = []
             for i, msg in enumerate(chat_messages):
@@ -225,7 +252,7 @@ class HistoryManager:
                     if msg.role not in ("user", "assistant", "system", "tool"):
                         continue
 
-                    has_image = hasattr(msg, 'image_data') and msg.image_data
+                    has_image = hasattr(msg, "image_data") and msg.image_data
                     # Ensure content is never None
                     content = msg.content if msg.content is not None else ""
 
@@ -234,33 +261,33 @@ class HistoryManager:
                         message_dict = {
                             "role": msg.role,
                             "content": [
-                                {
-                                    "type": "text",
-                                    "text": content
-                                },
+                                {"type": "text", "text": content},
                                 {
                                     "type": "image_url",
                                     "image_url": {
                                         "url": msg.image_data,
-                                        "detail": "high"
-                                    }
-                                }
-                            ]
+                                        "detail": "high",
+                                    },
+                                },
+                            ],
                         }
                     else:
 
-                        message_dict = {
-                            "role": msg.role,
-                            "content": content
-                        }
+                        message_dict = {"role": msg.role, "content": content}
 
                     if msg.role == "assistant" and msg.tool_calls_json:
                         try:
                             message_dict["tool_calls"] = json.loads(msg.tool_calls_json)
                         except json.JSONDecodeError:
-                            logger.warning(f"Failed to parse tool calls for message {msg.message_id}")
+                            logger.warning(
+                                f"Failed to parse tool calls for message {msg.message_id}"
+                            )
 
-                    if msg.role == "tool" and hasattr(msg, 'tool_call_id') and msg.tool_call_id:
+                    if (
+                        msg.role == "tool"
+                        and hasattr(msg, "tool_call_id")
+                        and msg.tool_call_id
+                    ):
                         message_dict["tool_call_id"] = msg.tool_call_id
 
                     message_dict["message_id"] = msg.message_id
@@ -272,9 +299,13 @@ class HistoryManager:
             messages = [msg_dict for index, msg_dict in indexed_messages]
 
             if messages:
-                logger.debug(f"✓ Returning {len(messages)} messages for chat {chat_id} in scene {context.scene.name}")
+                logger.debug(
+                    f"✓ Returning {len(messages)} messages for chat {chat_id} in scene {context.scene.name}"
+                )
             else:
-                logger.debug(f"⚠️ No messages found for chat {chat_id} in scene {context.scene.name}")
+                logger.debug(
+                    f"⚠️ No messages found for chat {chat_id} in scene {context.scene.name}"
+                )
 
             return messages
 
@@ -285,36 +316,46 @@ class HistoryManager:
     def get_all_chats(self, context) -> List[Dict[str, Any]]:
         """Get all chats for the current scene."""
         try:
-            scene_name = context.scene.name if context.scene else 'None'
+            scene_name = context.scene.name if context.scene else "None"
             chat_messages = context.scene.kiln_chat_messages
             chats = {}
 
-            logger.debug(f"🔍 get_all_chats called for scene '{scene_name}', found {len(chat_messages)} total messages")
+            logger.debug(
+                f"🔍 get_all_chats called for scene '{scene_name}', found {len(chat_messages)} total messages"
+            )
 
             for msg in chat_messages:
                 chat_id = msg.chat_id
                 if chat_id not in chats:
                     chats[chat_id] = {
-                        'chat_id': chat_id,
-                        'title': 'New conversation',
-                        'last_message_time': msg.timestamp,
-                        'message_count': 0
+                        "chat_id": chat_id,
+                        "title": "New conversation",
+                        "last_message_time": msg.timestamp,
+                        "message_count": 0,
                     }
 
-                chats[chat_id]['message_count'] += 1
-                chats[chat_id]['last_message_time'] = max(chats[chat_id]['last_message_time'], msg.timestamp)
+                chats[chat_id]["message_count"] += 1
+                chats[chat_id]["last_message_time"] = max(
+                    chats[chat_id]["last_message_time"], msg.timestamp
+                )
 
-                if msg.role == 'user' and chats[chat_id]['title'] == 'New conversation':
+                if msg.role == "user" and chats[chat_id]["title"] == "New conversation":
                     content = msg.content or ""
-                    title = content.strip().split('\n')[0] if content else "New conversation"
+                    title = (
+                        content.strip().split("\n")[0]
+                        if content
+                        else "New conversation"
+                    )
                     if len(title) > 50:
                         title = title[:50] + "..."
-                    chats[chat_id]['title'] = title
+                    chats[chat_id]["title"] = title
 
             chat_list = list(chats.values())
-            chat_list.sort(key=lambda c: c['last_message_time'], reverse=True)
+            chat_list.sort(key=lambda c: c["last_message_time"], reverse=True)
 
-            logger.debug(f"🔍 Found {len(chat_list)} chats in scene '{scene_name}': {[c['chat_id'] for c in chat_list]}")
+            logger.debug(
+                f"🔍 Found {len(chat_list)} chats in scene '{scene_name}': {[c['chat_id'] for c in chat_list]}"
+            )
 
             return chat_list
 
@@ -332,7 +373,7 @@ class HistoryManager:
     def get_current_text_input(self, context) -> str:
         """Get current unsent text input."""
         try:
-            return getattr(context.scene, 'kiln_current_text_input', '')
+            return getattr(context.scene, "kiln_current_text_input", "")
         except Exception as e:
             logger.error(f"Failed to get text input: {str(e)}")
             return ""
@@ -340,14 +381,16 @@ class HistoryManager:
     def switch_to_chat(self, context, chat_id: str):
         """Switch to a specific chat, saving current unsent text and restoring target chat's unsent text."""
         try:
-            scene_name = context.scene.name if context.scene else 'None'
-            current_chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
+            scene_name = context.scene.name if context.scene else "None"
+            current_chat_id = getattr(context.scene, "kiln_current_chat_id", "")
 
             if current_chat_id == chat_id:
                 logger.debug(f"Already on chat {chat_id}")
                 return
 
-            logger.info(f"🔍 Switching from chat '{current_chat_id}' to chat '{chat_id}' in scene '{scene_name}'")
+            logger.info(
+                f"🔍 Switching from chat '{current_chat_id}' to chat '{chat_id}' in scene '{scene_name}'"
+            )
 
             if current_chat_id:
                 self.save_unsent_text(context, current_chat_id)
@@ -372,12 +415,16 @@ class HistoryManager:
             if latest_chat:
                 context.scene.kiln_current_chat_id = latest_chat
 
-                logger.info(f"Scene change: loaded latest chat {latest_chat} for scene {scene_name}")
+                logger.info(
+                    f"Scene change: loaded latest chat {latest_chat} for scene {scene_name}"
+                )
             else:
 
                 context.scene.kiln_current_chat_id = ""
                 context.scene.kiln_current_text_input = ""
-                logger.info(f"Scene change: no chats found for scene {scene_name}, cleared state")
+                logger.info(
+                    f"Scene change: no chats found for scene {scene_name}, cleared state"
+                )
 
             time.sleep(0.01)
 
@@ -396,7 +443,7 @@ class HistoryManager:
         try:
             chats = self.get_all_chats(context)
             if chats:
-                return chats[0]['chat_id']
+                return chats[0]["chat_id"]
             return ""
         except Exception as e:
             logger.error(f"Failed to find latest chat: {str(e)}")
@@ -418,13 +465,21 @@ class HistoryManager:
             for i in reversed(messages_to_remove):
                 chat_messages.remove(i)
 
-            logger.info(f"Cleared {len(messages_to_remove)} messages from chat {chat_id}")
+            logger.info(
+                f"Cleared {len(messages_to_remove)} messages from chat {chat_id}"
+            )
 
         except Exception as e:
             logger.error(f"Failed to clear chat: {str(e)}")
 
-    def add_message_after_tool_response(self, context, role: str, content: str, tool_call_id: str,
-                                        image_data: str = None) -> bool:
+    def add_message_after_tool_response(
+        self,
+        context,
+        role: str,
+        content: str,
+        tool_call_id: str,
+        image_data: str = None,
+    ) -> bool:
         """Add a message immediately after a specific tool response in chronological order."""
         try:
             chat_id = self.get_current_chat_id(context)
@@ -432,15 +487,19 @@ class HistoryManager:
 
             tool_response_index = -1
             for i, msg in enumerate(chat_messages):
-                if (msg.chat_id == chat_id and
-                        msg.role == "tool" and
-                        hasattr(msg, 'tool_call_id') and
-                        msg.tool_call_id == tool_call_id):
+                if (
+                    msg.chat_id == chat_id
+                    and msg.role == "tool"
+                    and hasattr(msg, "tool_call_id")
+                    and msg.tool_call_id == tool_call_id
+                ):
                     tool_response_index = i
                     break
 
             if tool_response_index == -1:
-                logger.warning(f"Could not find tool response with call_id {tool_call_id}, adding message normally")
+                logger.warning(
+                    f"Could not find tool response with call_id {tool_call_id}, adding message normally"
+                )
                 return self.add_message(context, role, content, image_data=image_data)
 
             new_message = chat_messages.add()
@@ -462,16 +521,21 @@ class HistoryManager:
                 chat_messages.move(current_index, current_index - 1)
                 current_index -= 1
 
-            logger.info(f"Added {role} message after tool response {tool_call_id} at position {target_index}")
+            logger.info(
+                f"Added {role} message after tool response {tool_call_id} at position {target_index}"
+            )
             return True
 
         except Exception as e:
             logger.error(f"Failed to add message after tool response: {str(e)}")
             import traceback
+
             logger.error(traceback.format_exc())
             return False
 
-    def truncate_from_message(self, context, message_id: str, chat_id: str = None) -> bool:
+    def truncate_from_message(
+        self, context, message_id: str, chat_id: str = None
+    ) -> bool:
         """Truncate all messages after a specific message (by message_id)."""
         try:
             if not chat_id:
@@ -490,7 +554,9 @@ class HistoryManager:
                     break
 
             if target_index == -1:
-                logger.warning(f"Message with ID {message_id} not found in chat {chat_id}")
+                logger.warning(
+                    f"Message with ID {message_id} not found in chat {chat_id}"
+                )
                 return False
 
             messages_to_remove = []
@@ -502,16 +568,21 @@ class HistoryManager:
             for i in messages_to_remove:
                 chat_messages.remove(i)
 
-            logger.info(f"Truncated {len(messages_to_remove)} messages after message {message_id} in chat {chat_id}")
+            logger.info(
+                f"Truncated {len(messages_to_remove)} messages after message {message_id} in chat {chat_id}"
+            )
             return True
 
         except Exception as e:
             logger.error(f"Failed to truncate from message: {str(e)}")
             import traceback
+
             logger.error(traceback.format_exc())
             return False
 
-    def get_message_by_id(self, context, message_id: str, chat_id: str = None) -> Dict[str, Any]:
+    def get_message_by_id(
+        self, context, message_id: str, chat_id: str = None
+    ) -> Dict[str, Any]:
         """Get a message by its message_id."""
         try:
             if not chat_id:
@@ -525,10 +596,10 @@ class HistoryManager:
             for msg in chat_messages:
                 if msg.chat_id == chat_id and msg.message_id == message_id:
                     return {
-                        'role': msg.role,
-                        'content': msg.content,
-                        'message_id': msg.message_id,
-                        'timestamp': msg.timestamp
+                        "role": msg.role,
+                        "content": msg.content,
+                        "message_id": msg.message_id,
+                        "timestamp": msg.timestamp,
                     }
 
             return None
@@ -537,7 +608,9 @@ class HistoryManager:
             logger.error(f"Failed to get message by ID: {str(e)}")
             return None
 
-    def update_message_content(self, context, message_id: str, new_content: str, chat_id: str = None) -> bool:
+    def update_message_content(
+        self, context, message_id: str, new_content: str, chat_id: str = None
+    ) -> bool:
         """Update the content of a message by its message_id."""
         try:
             if not chat_id:
@@ -552,7 +625,9 @@ class HistoryManager:
             for msg in chat_messages:
                 if msg.chat_id == chat_id and msg.message_id == message_id:
                     msg.content = new_content
-                    logger.info(f"Updated message {message_id} content in chat {chat_id}")
+                    logger.info(
+                        f"Updated message {message_id} content in chat {chat_id}"
+                    )
                     return True
 
             logger.warning(f"Message with ID {message_id} not found in chat {chat_id}")
@@ -562,7 +637,9 @@ class HistoryManager:
             logger.error(f"Failed to update message content: {str(e)}")
             return False
 
-    def count_messages_after(self, context, message_id: str, chat_id: str = None) -> int:
+    def count_messages_after(
+        self, context, message_id: str, chat_id: str = None
+    ) -> int:
         """Count how many messages would be removed if truncating from message_id."""
         try:
             if not chat_id:
@@ -594,7 +671,9 @@ class HistoryManager:
             logger.error(f"Failed to count messages after: {str(e)}")
             return 0
 
-    def mark_message_as_edited(self, context, message_id: str, chat_id: str = None) -> bool:
+    def mark_message_as_edited(
+        self, context, message_id: str, chat_id: str = None
+    ) -> bool:
         """Mark a message as edited by adding edit metadata."""
         try:
             if not chat_id:
@@ -609,7 +688,7 @@ class HistoryManager:
             for msg in chat_messages:
                 if msg.chat_id == chat_id and msg.message_id == message_id:
                     # Add edit timestamp to message metadata if available
-                    if not hasattr(msg, 'edited_at'):
+                    if not hasattr(msg, "edited_at"):
                         msg.edited_at = True
                     logger.info(f"Marked message {message_id} as edited")
                     return True
@@ -627,82 +706,98 @@ class HistoryManager:
             message_id=msg.message_id,
             role=msg.role,
             content=msg.content or "",
-            timestamp=datetime.fromisoformat(msg.timestamp).timestamp() if hasattr(msg, 'timestamp') and msg.timestamp else time.time(),
+            timestamp=(
+                datetime.fromisoformat(msg.timestamp).timestamp()
+                if hasattr(msg, "timestamp") and msg.timestamp
+                else time.time()
+            ),
             chat_id=msg.chat_id,
             metadata={
-                'has_image': hasattr(msg, 'image_data') and msg.image_data,
-                'tool_calls_json': getattr(msg, 'tool_calls_json', None)
+                "has_image": hasattr(msg, "image_data") and msg.image_data,
+                "tool_calls_json": getattr(msg, "tool_calls_json", None),
             },
             token_count=len(msg.content or "") // 4,  # Rough token estimate
-            importance_score=0.5
+            importance_score=0.5,
         )
 
     def _convert_from_optimizer_message(self, opt_msg: ChatMessage) -> Dict[str, Any]:
         """Convert optimizer ChatMessage back to dict format."""
         return {
-            'message_id': opt_msg.message_id,
-            'role': opt_msg.role,
-            'content': opt_msg.content,
-            'timestamp': datetime.fromtimestamp(opt_msg.timestamp).isoformat(),
-            'chat_id': opt_msg.chat_id,
-            'metadata': opt_msg.metadata
+            "message_id": opt_msg.message_id,
+            "role": opt_msg.role,
+            "content": opt_msg.content,
+            "timestamp": datetime.fromtimestamp(opt_msg.timestamp).isoformat(),
+            "chat_id": opt_msg.chat_id,
+            "metadata": opt_msg.metadata,
         }
 
-    def optimize_chat_history(self, context, chat_id: str = None, force: bool = False) -> Dict[str, Any]:
+    def optimize_chat_history(
+        self, context, chat_id: str = None, force: bool = False
+    ) -> Dict[str, Any]:
         """
         Optimize chat history by compressing and pruning messages.
-        
+
         Args:
             context: Blender context
             chat_id: Chat ID to optimize (default: current chat)
             force: Force optimization even if threshold not met
-            
+
         Returns:
             Optimization statistics
         """
         try:
             if not chat_id:
                 chat_id = self.get_current_chat_id(context)
-            
+
             if not chat_id:
                 logger.debug("No chat ID available for optimization")
-                return {'optimized': False, 'reason': 'no_chat_id'}
-            
+                return {"optimized": False, "reason": "no_chat_id"}
+
             # Get all messages for this chat
             all_messages = context.scene.kiln_chat_messages
             chat_messages = []
             for msg in all_messages:
                 if msg.chat_id == chat_id:
                     chat_messages.append(msg)
-            
+
             total_messages = len(chat_messages)
-            
+
             # Check if optimization is needed
             if not force and total_messages < 50:
-                logger.debug(f"Skipping optimization for chat {chat_id} - only {total_messages} messages")
-                return {'optimized': False, 'reason': 'below_threshold', 'message_count': total_messages}
-            
-            logger.info(f"Starting history optimization for chat {chat_id} ({total_messages} messages)")
-            
+                logger.debug(
+                    f"Skipping optimization for chat {chat_id} - only {total_messages} messages"
+                )
+                return {
+                    "optimized": False,
+                    "reason": "below_threshold",
+                    "message_count": total_messages,
+                }
+
+            logger.info(
+                f"Starting history optimization for chat {chat_id} ({total_messages} messages)"
+            )
+
             # Convert to optimizer format
-            opt_messages = [self._convert_to_optimizer_message(msg) for msg in chat_messages]
-            
+            opt_messages = [
+                self._convert_to_optimizer_message(msg) for msg in chat_messages
+            ]
+
             # Create a session for this chat
             session = ChatSession(
                 chat_id=chat_id,
-                title=chat_messages[0].content[:50] + "..." if chat_messages else "Chat",
+                title=(
+                    chat_messages[0].content[:50] + "..." if chat_messages else "Chat"
+                ),
                 created_at=time.time(),
                 updated_at=time.time(),
-                message_count=total_messages
+                message_count=total_messages,
             )
-            
+
             # Run optimization
             optimized_sessions, optimized_messages = history_optimizer.optimize_history(
-                [session],
-                opt_messages,
-                force=force
+                [session], opt_messages, force=force
             )
-            
+
             # Update Blender properties with optimized messages
             if len(optimized_messages) < total_messages:
                 # Remove old messages and add optimized ones
@@ -710,43 +805,54 @@ class HistoryManager:
                 for i, msg in enumerate(all_messages):
                     if msg.chat_id == chat_id:
                         messages_to_remove.append(i)
-                
+
                 # Remove in reverse order to maintain indices
                 for i in reversed(messages_to_remove):
                     all_messages.remove(i)
-                
+
                 # Add optimized messages back
                 for opt_msg in optimized_messages:
                     new_msg = all_messages.add()
                     new_msg.chat_id = opt_msg.chat_id
                     new_msg.role = opt_msg.role
                     new_msg.content = opt_msg.content
-                    new_msg.timestamp = datetime.fromtimestamp(opt_msg.timestamp).isoformat()
+                    new_msg.timestamp = datetime.fromtimestamp(
+                        opt_msg.timestamp
+                    ).isoformat()
                     new_msg.message_id = opt_msg.message_id
-                    
+
                     # Restore metadata if compressed
-                    if opt_msg.metadata.get('has_image'):
+                    if opt_msg.metadata.get("has_image"):
                         # Image data was compressed, mark it
                         new_msg.content = opt_msg.content + "\n[Image data compressed]"
-                
+
                 pruned_count = total_messages - len(optimized_messages)
-                logger.info(f"History optimization complete for chat {chat_id}: {total_messages} -> {len(optimized_messages)} messages (pruned {pruned_count})")
-                
+                logger.info(
+                    f"History optimization complete for chat {chat_id}: {total_messages} -> {len(optimized_messages)} messages (pruned {pruned_count})"
+                )
+
                 # Get optimization stats
                 stats = history_optimizer.get_optimization_stats()
-                stats['optimized'] = True
-                stats['pruned_count'] = pruned_count
-                stats['message_count'] = len(optimized_messages)
+                stats["optimized"] = True
+                stats["pruned_count"] = pruned_count
+                stats["message_count"] = len(optimized_messages)
                 return stats
             else:
-                logger.debug(f"No optimization needed for chat {chat_id} - all messages retained")
-                return {'optimized': False, 'reason': 'no_optimization_needed', 'message_count': total_messages}
-                
+                logger.debug(
+                    f"No optimization needed for chat {chat_id} - all messages retained"
+                )
+                return {
+                    "optimized": False,
+                    "reason": "no_optimization_needed",
+                    "message_count": total_messages,
+                }
+
         except Exception as e:
             logger.error(f"Failed to optimize chat history: {str(e)}")
             import traceback
+
             logger.error(traceback.format_exc())
-            return {'optimized': False, 'reason': 'error', 'error': str(e)}
+            return {"optimized": False, "reason": "error", "error": str(e)}
 
     def get_optimization_stats(self) -> Dict[str, Any]:
         """Get history optimization statistics."""
@@ -759,11 +865,11 @@ class HistoryManager:
     def cleanup_old_chats(self, context, max_age_days: int = 30) -> int:
         """
         Archive and remove old chats that haven't been accessed.
-        
+
         Args:
             context: Blender context
             max_age_days: Maximum age in days before archiving
-            
+
         Returns:
             Number of chats archived
         """
@@ -771,67 +877,84 @@ class HistoryManager:
             all_chats = self.get_all_chats(context)
             current_time = time.time()
             threshold_time = current_time - (max_age_days * 24 * 60 * 60)
-            
+
             archived_count = 0
             chat_messages = context.scene.kiln_chat_messages
-            
+
             for chat in all_chats:
                 # Parse the last message time
                 try:
-                    last_time = datetime.fromisoformat(chat['last_message_time']).timestamp()
+                    last_time = datetime.fromisoformat(
+                        chat["last_message_time"]
+                    ).timestamp()
                 except:
                     continue
-                
-                if last_time < threshold_time and chat['message_count'] > 0:
-                    chat_id = chat['chat_id']
-                    
+
+                if last_time < threshold_time and chat["message_count"] > 0:
+                    chat_id = chat["chat_id"]
+
                     # Archive the chat data
                     messages_to_archive = []
                     for msg in chat_messages:
                         if msg.chat_id == chat_id:
-                            messages_to_archive.append({
-                                'role': msg.role,
-                                'content': msg.content,
-                                'timestamp': msg.timestamp,
-                                'message_id': msg.message_id
-                            })
-                    
+                            messages_to_archive.append(
+                                {
+                                    "role": msg.role,
+                                    "content": msg.content,
+                                    "timestamp": msg.timestamp,
+                                    "message_id": msg.message_id,
+                                }
+                            )
+
                     # Save to archive file
                     try:
                         import bpy
-                        archive_dir = Path(bpy.utils.user_resource('CONFIG')) / 'kiln' / 'archives'
+
+                        archive_dir = (
+                            Path(bpy.utils.user_resource("CONFIG"))
+                            / "kiln"
+                            / "archives"
+                        )
                         archive_dir.mkdir(parents=True, exist_ok=True)
-                        
-                        archive_file = archive_dir / f"chat_{chat_id}_{int(current_time)}.json"
-                        with open(archive_file, 'w', encoding='utf-8') as f:
-                            json.dump({
-                                'chat_id': chat_id,
-                                'title': chat['title'],
-                                'archived_at': current_time,
-                                'message_count': len(messages_to_archive),
-                                'messages': messages_to_archive
-                            }, f, indent=2)
-                        
-                        logger.info(f"Archived old chat {chat_id} with {len(messages_to_archive)} messages to {archive_file}")
-                        
+
+                        archive_file = (
+                            archive_dir / f"chat_{chat_id}_{int(current_time)}.json"
+                        )
+                        with open(archive_file, "w", encoding="utf-8") as f:
+                            json.dump(
+                                {
+                                    "chat_id": chat_id,
+                                    "title": chat["title"],
+                                    "archived_at": current_time,
+                                    "message_count": len(messages_to_archive),
+                                    "messages": messages_to_archive,
+                                },
+                                f,
+                                indent=2,
+                            )
+
+                        logger.info(
+                            f"Archived old chat {chat_id} with {len(messages_to_archive)} messages to {archive_file}"
+                        )
+
                         # Remove from current messages
                         messages_to_remove = []
                         for i, msg in enumerate(chat_messages):
                             if msg.chat_id == chat_id:
                                 messages_to_remove.append(i)
-                        
+
                         for i in reversed(messages_to_remove):
                             chat_messages.remove(i)
-                        
+
                         archived_count += 1
                     except Exception as e:
                         logger.error(f"Failed to archive chat {chat_id}: {str(e)}")
-            
+
             if archived_count > 0:
                 logger.info(f"Archived {archived_count} old chats")
-            
+
             return archived_count
-            
+
         except Exception as e:
             logger.error(f"Failed to cleanup old chats: {str(e)}")
             return 0

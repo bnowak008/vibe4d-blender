@@ -50,13 +50,13 @@ class SettingsManager:
 
             from ..llm.models import DEFAULT_MODEL
 
-            current_model = getattr(context.scene, 'kiln_model', DEFAULT_MODEL)
+            current_model = getattr(context.scene, "kiln_model", DEFAULT_MODEL)
 
             settings_data = {
                 "agent_model": current_model,
                 "ask_model": current_model,
                 "model": current_model,
-                "mode": "agent"
+                "mode": "agent",
             }
 
             return secure_storage.save_settings(settings_data)

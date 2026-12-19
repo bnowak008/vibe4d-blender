@@ -14,43 +14,43 @@ OPENROUTER_MODELS = [
         "id": "openai/gpt-4o-mini",
         "name": "GPT-4o mini",
         "supports_tools": True,
-        "display_name": "GPT-4o mini"
+        "display_name": "GPT-4o mini",
     },
     {
         "id": "openai/gpt-4.1-mini",
         "name": "GPT-4.1 mini",
         "supports_tools": True,
-        "display_name": "GPT-4.1 mini"
+        "display_name": "GPT-4.1 mini",
     },
     {
         "id": "openai/o4-mini",
         "name": "o4-mini",
         "supports_tools": True,
-        "display_name": "o4-mini"
+        "display_name": "o4-mini",
     },
     {
         "id": "anthropic/claude-sonnet-4.5",
         "name": "Claude Sonnet 4.5",
         "supports_tools": True,
-        "display_name": "Claude Sonnet 4.5"
+        "display_name": "Claude Sonnet 4.5",
     },
     {
         "id": "google/gemini-2.5-flash",
         "name": "Gemini 2.5 Flash",
         "supports_tools": True,
-        "display_name": "Gemini 2.5 Flash"
+        "display_name": "Gemini 2.5 Flash",
     },
     {
         "id": "meta-llama/llama-3.3-70b-instruct",
         "name": "Llama 3.3 70B",
         "supports_tools": True,
-        "display_name": "Llama 3.3 70B"
+        "display_name": "Llama 3.3 70B",
     },
     {
         "id": "deepseek/deepseek-chat",
         "name": "DeepSeek V3",
         "supports_tools": False,
-        "display_name": "DeepSeek V3"
+        "display_name": "DeepSeek V3",
     },
 ]
 
@@ -58,7 +58,11 @@ OPENROUTER_MODELS = [
 def get_model_display_names(supports_tools_only: bool = True) -> list:
     """Get list of model display names, optionally filtered by tool support."""
     if supports_tools_only:
-        return [model["display_name"] for model in OPENROUTER_MODELS if model["supports_tools"]]
+        return [
+            model["display_name"]
+            for model in OPENROUTER_MODELS
+            if model["supports_tools"]
+        ]
     return [model["display_name"] for model in OPENROUTER_MODELS]
 
 
@@ -78,4 +82,3 @@ def get_display_name_from_model_id(model_id: str) -> str:
             return model["display_name"]
     # Fallback: return the model_id if not found
     return model_id
-

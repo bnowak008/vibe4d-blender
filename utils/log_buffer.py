@@ -12,7 +12,6 @@ import traceback
 from collections import deque
 from typing import Deque, List, Optional
 
-
 _MAX_LINES_DEFAULT = 500
 _buffer: Deque[str] = deque(maxlen=_MAX_LINES_DEFAULT)
 
@@ -41,19 +40,21 @@ class LogBufferHandler(logging.Handler):
         try:
             msg = self.format(record)
             _buffer.append(msg)
-            
+
             # Also capture exception info with traceback if present
             if record.exc_info and record.exc_info[0] is not None:
                 tb_lines = traceback.format_exception(*record.exc_info)
                 for line in tb_lines:
-                    for subline in line.rstrip().split('\n'):
+                    for subline in line.rstrip().split("\n"):
                         _buffer.append(f"  {subline}")
         except Exception:
             # Never fail logging; swallow.
             pass
 
 
-def install_log_buffer(max_lines: int = _MAX_LINES_DEFAULT, level: int = logging.DEBUG) -> LogBufferHandler:
+def install_log_buffer(
+    max_lines: int = _MAX_LINES_DEFAULT, level: int = logging.DEBUG
+) -> LogBufferHandler:
     """
     Install the handler on common loggers.
 
@@ -63,9 +64,9 @@ def install_log_buffer(max_lines: int = _MAX_LINES_DEFAULT, level: int = logging
 
     # Attach to root + known addon loggers.
     targets = [
-        logging.getLogger(),              # root
-        logging.getLogger("Kiln"),      # AddonLogger default name
-        logging.getLogger("kiln"),      # repo-wide logger
+        logging.getLogger(),  # root
+        logging.getLogger("Kiln"),  # AddonLogger default name
+        logging.getLogger("kiln"),  # repo-wide logger
     ]
 
     for lg in targets:
@@ -76,33 +77,39 @@ def install_log_buffer(max_lines: int = _MAX_LINES_DEFAULT, level: int = logging
     return handler
 
 
-def get_recent_lines(limit: int = 200, filter_text: Optional[str] = None, preset: Optional[str] = None) -> List[str]:
+def get_recent_lines(
+    limit: int = 200, filter_text: Optional[str] = None, preset: Optional[str] = None
+) -> List[str]:
     """
     Return the most recent log lines (optionally filtered).
-    
+
     Args:
         limit: Maximum number of lines to return
         filter_text: Custom filter text (case-insensitive substring match)
         preset: One of the preset filter names: "errors", "warnings", "openrouter", "auth", "api"
     """
-    lines = list(_buffer)[-max(1, int(limit)):]
-    
+    lines = list(_buffer)[-max(1, int(limit)) :]
+
     # Apply preset filter
     if preset and preset in FILTER_PRESETS:
         patterns = FILTER_PRESETS[preset]
         lines = [l for l in lines if any(p.lower() in l.lower() for p in patterns)]
-    
+
     # Apply custom filter
     if filter_text:
         ft = filter_text.lower()
         lines = [l for l in lines if ft in l.lower()]
-    
+
     return lines
 
 
-def get_recent_text(limit: int = 200, filter_text: Optional[str] = None, preset: Optional[str] = None) -> str:
+def get_recent_text(
+    limit: int = 200, filter_text: Optional[str] = None, preset: Optional[str] = None
+) -> str:
     """Return recent log lines as a single string."""
-    return "\n".join(get_recent_lines(limit=limit, filter_text=filter_text, preset=preset))
+    return "\n".join(
+        get_recent_lines(limit=limit, filter_text=filter_text, preset=preset)
+    )
 
 
 def get_errors_only(limit: int = 200) -> List[str]:
@@ -113,5 +120,3 @@ def get_errors_only(limit: int = 200) -> List[str]:
 def clear() -> None:
     """Clear the buffer."""
     _buffer.clear()
-
-

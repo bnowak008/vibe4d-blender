@@ -28,9 +28,7 @@ class AddonLogger:
         handler = logging.StreamHandler(sys.stdout)
         handler.setLevel(logging.INFO)
 
-        formatter = logging.Formatter(
-            '[%(name)s] %(levelname)s: %(message)s'
-        )
+        formatter = logging.Formatter("[%(name)s] %(levelname)s: %(message)s")
         handler.setFormatter(formatter)
 
         self.logger.addHandler(handler)
@@ -85,14 +83,14 @@ def get_logger(name: str = None):
 def setup_kiln_logging():
     """Setup consistent logging for all kiln modules."""
 
-    kiln_logger = logging.getLogger('kiln')
+    kiln_logger = logging.getLogger("kiln")
 
     kiln_logger.propagate = False
 
     if not kiln_logger.handlers:
         handler = logging.StreamHandler(sys.stdout)
         handler.setLevel(logging.INFO)
-        formatter = logging.Formatter('[Kiln] %(levelname)s: %(message)s')
+        formatter = logging.Formatter("[Kiln] %(levelname)s: %(message)s")
         handler.setFormatter(formatter)
         kiln_logger.addHandler(handler)
         kiln_logger.setLevel(logging.DEBUG)
@@ -103,6 +101,7 @@ setup_kiln_logging()
 # Install an in-memory log buffer so we can show logs inside Blender UI (Debug Console).
 try:
     from .log_buffer import install_log_buffer
+
     install_log_buffer()
 except Exception:
     # Never block addon import on debug tooling.

@@ -88,20 +88,29 @@ class SecureStorage:
                 legacy_dir.rmdir()
             if moved:
                 logger.info(
-                    f"Migrated legacy config to {self.config_dir}: {', '.join(moved)}")
+                    f"Migrated legacy config to {self.config_dir}: {', '.join(moved)}"
+                )
         except Exception as e:
             logger.error(f"Legacy config migration failed (non-fatal): {e}")
-    
+
     def _get_config_dir(self) -> Path:
         """Get the config directory, handling Flatpak sandboxing."""
         home = Path.home()
-        
+
         # Check if running in Flatpak
         is_flatpak = os.path.exists("/.flatpak-info")
-        
+
         if is_flatpak:
             # Flatpak: use the sandboxed config directory
-            flatpak_config = home / ".var" / "app" / "org.blender.Blender" / "config" / "blender" / "kiln"
+            flatpak_config = (
+                home
+                / ".var"
+                / "app"
+                / "org.blender.Blender"
+                / "config"
+                / "blender"
+                / "kiln"
+            )
             return flatpak_config
         else:
             # Standard location
@@ -110,12 +119,12 @@ class SecureStorage:
     def _atomic_write(self, file_path: Path, data: dict, max_retries: int = 3) -> bool:
         """
         Atomic write operation with retry logic.
-        
+
         Args:
             file_path: Path to the target file
             data: Data to write
             max_retries: Maximum number of retry attempts
-            
+
         Returns:
             bool: True if successful, False otherwise
         """
@@ -125,11 +134,11 @@ class SecureStorage:
 
                 temp_file = None
                 with tempfile.NamedTemporaryFile(
-                        mode='w',
-                        dir=file_path.parent,
-                        prefix=f".{file_path.name}.",
-                        suffix=".tmp",
-                        delete=False
+                    mode="w",
+                    dir=file_path.parent,
+                    prefix=f".{file_path.name}.",
+                    suffix=".tmp",
+                    delete=False,
                 ) as temp_file:
 
                     json.dump(data, temp_file, indent=2, ensure_ascii=False)
@@ -145,7 +154,9 @@ class SecureStorage:
                 return True
 
             except Exception as e:
-                logger.warning(f"Write attempt {attempt + 1} failed for {file_path}: {str(e)}")
+                logger.warning(
+                    f"Write attempt {attempt + 1} failed for {file_path}: {str(e)}"
+                )
 
                 if temp_file and os.path.exists(temp_file.name):
                     try:
@@ -155,21 +166,25 @@ class SecureStorage:
 
                 if attempt < max_retries - 1:
 
-                    time.sleep(0.1 * (2 ** attempt))
+                    time.sleep(0.1 * (2**attempt))
                 else:
-                    logger.error(f"Failed to write {file_path} after {max_retries} attempts")
+                    logger.error(
+                        f"Failed to write {file_path} after {max_retries} attempts"
+                    )
                     return False
 
         return False
 
-    def save_credentials(self, user_id: str, token: str, email: str = "", plan: str = "") -> bool:
+    def save_credentials(
+        self, user_id: str, token: str, email: str = "", plan: str = ""
+    ) -> bool:
         """Save user credentials securely."""
         try:
             credentials = {
                 "user_id": user_id,
                 "token": token,
                 "email": email,
-                "plan": plan
+                "plan": plan,
             }
 
             success = self._atomic_write(self.credentials_file, credentials)
@@ -192,7 +207,7 @@ class SecureStorage:
                 logger.debug("No saved credentials found")
                 return None
 
-            with open(self.credentials_file, 'r') as f:
+            with open(self.credentials_file, "r") as f:
                 credentials = json.load(f)
 
             if not credentials.get("user_id") or not credentials.get("token"):
@@ -223,32 +238,38 @@ class SecureStorage:
     def save_custom_instructions(self, instructions: List[Dict[str, any]]) -> bool:
         """
         Save custom instructions to persistent storage.
-        
+
         Args:
             instructions: List of instruction dictionaries with 'text' and 'enabled' keys
-            
+
         Returns:
             bool: True if successful, False otherwise
         """
         try:
 
             if not isinstance(instructions, list):
-                logger.error(f"Invalid instructions format: expected list, got {type(instructions)}")
+                logger.error(
+                    f"Invalid instructions format: expected list, got {type(instructions)}"
+                )
                 return False
 
             validated_instructions = []
             for i, instruction in enumerate(instructions):
                 if not isinstance(instruction, dict):
-                    logger.error(f"Invalid instruction at index {i}: expected dict, got {type(instruction)}")
+                    logger.error(
+                        f"Invalid instruction at index {i}: expected dict, got {type(instruction)}"
+                    )
                     return False
 
                 if "text" not in instruction:
-                    logger.error(f"Invalid instruction at index {i}: missing 'text' field")
+                    logger.error(
+                        f"Invalid instruction at index {i}: missing 'text' field"
+                    )
                     return False
 
                 validated_instruction = {
                     "text": str(instruction.get("text", "")),
-                    "enabled": bool(instruction.get("enabled", True))
+                    "enabled": bool(instruction.get("enabled", True)),
                 }
                 validated_instructions.append(validated_instruction)
 
@@ -268,27 +289,29 @@ class SecureStorage:
     def save_custom_instruction(self, instruction_text: str) -> bool:
         """
         Save single custom instruction to persistent storage.
-        
+
         Args:
             instruction_text: Single instruction text string
-            
+
         Returns:
             bool: True if successful, False otherwise
         """
         try:
 
             if not isinstance(instruction_text, str):
-                logger.error(f"Invalid instruction format: expected str, got {type(instruction_text)}")
+                logger.error(
+                    f"Invalid instruction format: expected str, got {type(instruction_text)}"
+                )
                 return False
 
-            instruction_data = {
-                "instruction": instruction_text.strip()
-            }
+            instruction_data = {"instruction": instruction_text.strip()}
 
             success = self._atomic_write(self.instructions_file, instruction_data)
 
             if success:
-                logger.info(f"Saved custom instruction ({len(instruction_text)} characters)")
+                logger.info(
+                    f"Saved custom instruction ({len(instruction_text)} characters)"
+                )
             else:
                 logger.error("Failed to save custom instruction")
 
@@ -301,7 +324,7 @@ class SecureStorage:
     def load_custom_instructions(self) -> Optional[List[Dict[str, any]]]:
         """
         Load saved custom instructions.
-        
+
         Returns:
             List of instruction dictionaries or None if no instructions found
         """
@@ -310,26 +333,32 @@ class SecureStorage:
                 logger.debug("No saved custom instructions found")
                 return None
 
-            with open(self.instructions_file, 'r') as f:
+            with open(self.instructions_file, "r") as f:
                 data = json.load(f)
 
             if not isinstance(data, list):
-                logger.error(f"Invalid instructions file format: expected list, got {type(data)}")
+                logger.error(
+                    f"Invalid instructions file format: expected list, got {type(data)}"
+                )
                 return None
 
             validated_instructions = []
             for i, instruction in enumerate(data):
                 if not isinstance(instruction, dict):
-                    logger.warning(f"Invalid instruction at index {i}: expected dict, got {type(instruction)}")
+                    logger.warning(
+                        f"Invalid instruction at index {i}: expected dict, got {type(instruction)}"
+                    )
                     continue
 
                 if "text" not in instruction:
-                    logger.warning(f"Invalid instruction at index {i}: missing 'text' field")
+                    logger.warning(
+                        f"Invalid instruction at index {i}: missing 'text' field"
+                    )
                     continue
 
                 validated_instruction = {
                     "text": str(instruction.get("text", "")),
-                    "enabled": bool(instruction.get("enabled", True))
+                    "enabled": bool(instruction.get("enabled", True)),
                 }
                 validated_instructions.append(validated_instruction)
 
@@ -346,7 +375,7 @@ class SecureStorage:
     def load_custom_instruction(self) -> Optional[str]:
         """
         Load saved single custom instruction.
-        
+
         Returns:
             Instruction text string or None if no instruction found
         """
@@ -354,14 +383,16 @@ class SecureStorage:
             if not self.instructions_file.exists():
                 return None
 
-            with open(self.instructions_file, 'r') as f:
+            with open(self.instructions_file, "r") as f:
                 data = json.load(f)
 
             if isinstance(data, list):
 
                 combined_instructions = []
                 for instruction in data:
-                    if isinstance(instruction, dict) and instruction.get("enabled", True):
+                    if isinstance(instruction, dict) and instruction.get(
+                        "enabled", True
+                    ):
                         text = instruction.get("text", "").strip()
                         if text:
                             combined_instructions.append(text)
@@ -384,7 +415,9 @@ class SecureStorage:
                 else:
                     return None
             else:
-                logger.error(f"Invalid instruction file format: expected dict or list, got {type(data)}")
+                logger.error(
+                    f"Invalid instruction file format: expected dict or list, got {type(data)}"
+                )
                 return None
 
         except json.JSONDecodeError as e:
@@ -421,31 +454,36 @@ class SecureStorage:
     def save_settings(self, settings_data: Dict[str, str]) -> bool:
         """
         Save global settings.
-        
+
         Args:
             settings_data: Dictionary containing settings data
-            
+
         Returns:
             bool: True if successful, False otherwise
         """
         try:
 
             if not isinstance(settings_data, dict):
-                logger.error(f"Invalid settings format: expected dict, got {type(settings_data)}")
+                logger.error(
+                    f"Invalid settings format: expected dict, got {type(settings_data)}"
+                )
                 return False
 
             normalized_settings = {
-                "agent_model": str(settings_data.get("agent_model", "openai/gpt-4o-mini")),
+                "agent_model": str(
+                    settings_data.get("agent_model", "openai/gpt-4o-mini")
+                ),
                 "ask_model": str(settings_data.get("ask_model", "openai/gpt-4o-mini")),
                 "model": str(settings_data.get("model", "openai/gpt-4o-mini")),
-                "mode": str(settings_data.get("mode", "agent"))
+                "mode": str(settings_data.get("mode", "agent")),
             }
 
             success = self._atomic_write(self.settings_file, normalized_settings)
 
             if success:
                 logger.info(
-                    f"Saved settings: agent_model={normalized_settings['agent_model']}, ask_model={normalized_settings['ask_model']}, mode={normalized_settings['mode']}")
+                    f"Saved settings: agent_model={normalized_settings['agent_model']}, ask_model={normalized_settings['ask_model']}, mode={normalized_settings['mode']}"
+                )
             else:
                 logger.error("Failed to save settings")
 
@@ -458,7 +496,7 @@ class SecureStorage:
     def load_settings(self) -> Optional[Dict[str, str]]:
         """
         Load saved global settings.
-        
+
         Returns:
             Dictionary containing settings or None if no settings found
         """
@@ -467,7 +505,7 @@ class SecureStorage:
                 logger.debug("No saved settings found, using defaults")
                 return None
 
-            with open(self.settings_file, 'r') as f:
+            with open(self.settings_file, "r") as f:
                 data = json.load(f)
 
             if not isinstance(data, dict):
@@ -478,7 +516,7 @@ class SecureStorage:
                 "agent_model": str(data.get("agent_model", "openai/gpt-4o-mini")),
                 "ask_model": str(data.get("ask_model", "openai/gpt-4o-mini")),
                 "model": str(data.get("model", "openai/gpt-4o-mini")),
-                "mode": str(data.get("mode", "agent"))
+                "mode": str(data.get("mode", "agent")),
             }
 
             return settings
@@ -566,7 +604,10 @@ class SecureStorage:
         if provider_type == PROVIDER_OPENROUTER:
             base_url = OPENROUTER_BASE_URL
         else:
-            base_url = normalize_provider_base_url(raw.get("base_url")) or LOCAL_DEFAULT_BASE_URL
+            base_url = (
+                normalize_provider_base_url(raw.get("base_url"))
+                or LOCAL_DEFAULT_BASE_URL
+            )
 
         api_key = (str(raw.get("api_key") or "").strip()) or None
 
@@ -607,7 +648,8 @@ class SecureStorage:
                 return False
             if self._atomic_write(self.provider_file, clean):
                 logger.info(
-                    f"Provider config saved: type={clean['type']}, base_url={clean['base_url']}")
+                    f"Provider config saved: type={clean['type']}, base_url={clean['base_url']}"
+                )
                 return True
             return False
         except Exception as e:
@@ -637,7 +679,8 @@ class SecureStorage:
                 is_saved = config is not None
                 if config is None:
                     logger.warning(
-                        "Invalid provider.json content — falling back to provider defaults")
+                        "Invalid provider.json content — falling back to provider defaults"
+                    )
         except Exception as e:
             logger.error(f"Failed to load provider config: {str(e)}")
 
@@ -645,10 +688,12 @@ class SecureStorage:
             openrouter_key = self.load_openrouter_api_key()
             if openrouter_key:
                 config = self._sanitize_provider_config(
-                    {"type": PROVIDER_OPENROUTER, "api_key": openrouter_key})
+                    {"type": PROVIDER_OPENROUTER, "api_key": openrouter_key}
+                )
             else:
                 config = self._sanitize_provider_config(
-                    {"type": PROVIDER_OPENAI_COMPAT, "base_url": LOCAL_DEFAULT_BASE_URL})
+                    {"type": PROVIDER_OPENAI_COMPAT, "base_url": LOCAL_DEFAULT_BASE_URL}
+                )
 
         # OpenRouter keeps trusting openrouter.json (settings view key section) first.
         if config["type"] == PROVIDER_OPENROUTER:
@@ -691,7 +736,9 @@ class SecureStorage:
 secure_storage = SecureStorage()
 
 
-def repair_storage(backup_path: Optional[str] = None, repair_level: str = "auto") -> bool:
+def repair_storage(
+    backup_path: Optional[str] = None, repair_level: str = "auto"
+) -> bool:
     """Attempt to repair the config storage after corruption.
 
     Checks every known JSON file. A file that fails to parse is moved aside
@@ -723,7 +770,7 @@ def repair_storage(backup_path: Optional[str] = None, repair_level: str = "auto"
         if not path.exists():
             return None
         try:
-            with open(path, 'r', encoding='utf-8') as f:
+            with open(path, "r", encoding="utf-8") as f:
                 json.load(f)
             return True
         except Exception:
@@ -763,11 +810,13 @@ def repair_storage(backup_path: Optional[str] = None, repair_level: str = "auto"
         # Quarantine the corrupt file so defaults can take over.
         try:
             quarantined = file_path.with_name(
-                f"{file_path.name}.corrupt-{int(time.time())}")
+                f"{file_path.name}.corrupt-{int(time.time())}"
+            )
             file_path.rename(quarantined)
             logger.warning(
                 f"Quarantined corrupt file to {quarantined.name}; "
-                f"defaults will be regenerated")
+                f"defaults will be regenerated"
+            )
             repaired += 1
         except Exception as e:
             logger.error(f"Failed to quarantine {file_path.name}: {e}")
@@ -824,5 +873,6 @@ def reset_storage(preserve_config: bool = True) -> bool:
 
     logger.info(
         f"Storage reset complete (preserve_config={preserve_config}, "
-        f"success={all_cleared})")
+        f"success={all_cleared})"
+    )
     return all_cleared

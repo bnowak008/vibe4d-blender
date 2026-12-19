@@ -21,7 +21,7 @@ class BlenderJSONEncoder(json.JSONEncoder):
         elif isinstance(obj, mathutils.Color):
             return list(obj)
 
-        elif hasattr(obj, '__iter__') and not isinstance(obj, (str, bytes)):
+        elif hasattr(obj, "__iter__") and not isinstance(obj, (str, bytes)):
             try:
                 return list(obj)
             except (TypeError, ValueError):
@@ -41,7 +41,7 @@ def to_json_serializable(obj: Any) -> Any:
         return [to_json_serializable(item) for item in obj]
     elif isinstance(obj, dict):
         return {key: to_json_serializable(value) for key, value in obj.items()}
-    elif hasattr(obj, '__iter__') and not isinstance(obj, (str, bytes)):
+    elif hasattr(obj, "__iter__") and not isinstance(obj, (str, bytes)):
         try:
             return [to_json_serializable(item) for item in obj]
         except (TypeError, ValueError):

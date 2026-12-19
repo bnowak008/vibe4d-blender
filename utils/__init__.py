@@ -7,14 +7,34 @@ from .logger import logger
 from .scene_handler import scene_handler
 from .settings_manager import settings_manager
 from .storage import secure_storage
-from .error_recovery import error_recovery, ErrorSeverity, ErrorCategory, handle_error, get_system_health
+from .error_recovery import (
+    error_recovery,
+    ErrorSeverity,
+    ErrorCategory,
+    handle_error,
+    get_system_health,
+)
 from .history_optimizer import history_optimizer, ChatMessage, ChatSession
 
 classes = []
 
-__all__ = ['classes', 'logger', 'secure_storage', 'settings_manager', 'scene_handler', 'BlenderJSONEncoder',
-           'to_json_serializable', 'error_recovery', 'ErrorSeverity', 'ErrorCategory', 'handle_error',
-           'get_system_health', 'history_optimizer', 'ChatMessage', 'ChatSession']
+__all__ = [
+    "classes",
+    "logger",
+    "secure_storage",
+    "settings_manager",
+    "scene_handler",
+    "BlenderJSONEncoder",
+    "to_json_serializable",
+    "error_recovery",
+    "ErrorSeverity",
+    "ErrorCategory",
+    "handle_error",
+    "get_system_health",
+    "history_optimizer",
+    "ChatMessage",
+    "ChatSession",
+]
 
 
 def register():

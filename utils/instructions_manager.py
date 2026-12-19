@@ -50,12 +50,14 @@ class InstructionManager:
     def save_instruction(self, context) -> bool:
         """Save current custom instruction to persistent storage."""
         try:
-            instruction = getattr(context.scene, 'kiln_custom_instruction', '')
+            instruction = getattr(context.scene, "kiln_custom_instruction", "")
 
             success = secure_storage.save_custom_instruction(instruction)
 
             if success:
-                logger.debug(f"Successfully saved custom instruction ({len(instruction)} characters)")
+                logger.debug(
+                    f"Successfully saved custom instruction ({len(instruction)} characters)"
+                )
             else:
                 logger.error("Failed to save custom instruction")
 
@@ -94,8 +96,12 @@ class InstructionManager:
                     self._execute_save(context)
                 else:
 
-                    delay = self._save_debounce_delay - (current_time - self._last_save_time)
-                    self._pending_save_timer = threading.Timer(delay, self._execute_save, [context])
+                    delay = self._save_debounce_delay - (
+                        current_time - self._last_save_time
+                    )
+                    self._pending_save_timer = threading.Timer(
+                        delay, self._execute_save, [context]
+                    )
                     self._pending_save_timer.start()
                     logger.debug(f"Scheduled debounced save in {delay:.2f} seconds")
 
@@ -120,17 +126,19 @@ class InstructionManager:
                         logger.warning(f"Auto-save attempt {attempt + 1} failed")
 
             except Exception as e:
-                logger.warning(f"Auto-save attempt {attempt + 1} failed with exception: {str(e)}")
+                logger.warning(
+                    f"Auto-save attempt {attempt + 1} failed with exception: {str(e)}"
+                )
 
             if attempt < max_retries - 1:
-                time.sleep(retry_delay * (2 ** attempt))
+                time.sleep(retry_delay * (2**attempt))
 
         logger.error(f"Auto-save failed after {max_retries} attempts")
 
     def auto_save_instruction(self, context):
         """
         Auto-save instruction when it changes with improved robustness.
-        
+
         Features:
         - Debouncing to prevent excessive saves
         - Background execution to avoid blocking UI
@@ -140,9 +148,7 @@ class InstructionManager:
         try:
 
             save_thread = threading.Thread(
-                target=self._debounced_save,
-                args=(context,),
-                daemon=True
+                target=self._debounced_save, args=(context,), daemon=True
             )
             save_thread.start()
 
@@ -152,10 +158,10 @@ class InstructionManager:
     def force_save_instruction(self, context) -> bool:
         """
         Force immediate save of instruction, bypassing debouncing.
-        
+
         Args:
             context: Blender context
-            
+
         Returns:
             bool: True if successful, False otherwise
         """

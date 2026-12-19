@@ -75,7 +75,7 @@ class ToolResponse:
         )
 
     @classmethod
-    def from_storage_format(cls, json_str: str) -> 'ToolResponse':
+    def from_storage_format(cls, json_str: str) -> "ToolResponse":
         data = json.loads(json_str)
         return cls(
             tool_name=data["tool_name"],
@@ -90,24 +90,28 @@ class ToolResponse:
         )
 
     @classmethod
-    def from_legacy_format(cls, legacy_result: Dict[str, Any], tool_name: str = "unknown") -> 'ToolResponse':
+    def from_legacy_format(
+        cls, legacy_result: Dict[str, Any], tool_name: str = "unknown"
+    ) -> "ToolResponse":
 
-            status_str = legacy_result.get("status", "success")
-            status = ToolStatus.SUCCESS if status_str == "success" else ToolStatus.ERROR
+        status_str = legacy_result.get("status", "success")
+        status = ToolStatus.SUCCESS if status_str == "success" else ToolStatus.ERROR
 
-            result_data = legacy_result.get("result", "")
+        result_data = legacy_result.get("result", "")
 
-            if isinstance(result_data, str):
-                display_message = result_data if len(result_data) < 50 else "[Tool completed]"
-            else:
-                display_message = "[Tool completed]"
-
-            return cls(
-                tool_name=tool_name,
-                category=ToolCategory.EXECUTION,
-                status=status,
-                display_message=display_message,
-                display_hint=ToolDisplayHint.COMPACT,
-                data=result_data,
-                error_message=result_data if status == ToolStatus.ERROR else None
+        if isinstance(result_data, str):
+            display_message = (
+                result_data if len(result_data) < 50 else "[Tool completed]"
             )
+        else:
+            display_message = "[Tool completed]"
+
+        return cls(
+            tool_name=tool_name,
+            category=ToolCategory.EXECUTION,
+            status=status,
+            display_message=display_message,
+            display_hint=ToolDisplayHint.COMPACT,
+            data=result_data,
+            error_message=result_data if status == ToolStatus.ERROR else None,
+        )

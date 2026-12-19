@@ -67,7 +67,7 @@ class SceneChangeHandler:
             if not context.scene:
                 return
 
-            execution_pending = getattr(context.scene, 'kiln_execution_pending', False)
+            execution_pending = getattr(context.scene, "kiln_execution_pending", False)
 
             if not execution_pending:
                 return
@@ -93,7 +93,7 @@ class SceneChangeHandler:
             if not context.scene:
                 return
 
-            execution_pending = getattr(context.scene, 'kiln_execution_pending', False)
+            execution_pending = getattr(context.scene, "kiln_execution_pending", False)
 
             if execution_pending:
                 self._auto_accept_execution(context)
@@ -118,14 +118,18 @@ class SceneChangeHandler:
 
             if self._last_scene_name != current_scene_name:
                 logger.info(
-                    f"Scene change detected in _detect_scene_change: {self._last_scene_name} -> {current_scene_name}")
-                self._handle_scene_switch(context, self._last_scene_name, current_scene_name)
+                    f"Scene change detected in _detect_scene_change: {self._last_scene_name} -> {current_scene_name}"
+                )
+                self._handle_scene_switch(
+                    context, self._last_scene_name, current_scene_name
+                )
 
             self._last_scene_name = current_scene_name
 
         except Exception as e:
             logger.error(f"Error in scene change detection: {str(e)}")
             import traceback
+
             logger.error(traceback.format_exc())
 
     def _handle_scene_switch(self, context, old_scene_name: str, new_scene_name: str):
@@ -134,45 +138,53 @@ class SceneChangeHandler:
             logger.info(f"Scene switch detected: {old_scene_name} -> {new_scene_name}")
 
             from .history_manager import history_manager
+
             history_manager.on_scene_change(context)
 
         except Exception as e:
             logger.error(f"Error handling scene switch: {str(e)}")
             import traceback
+
             logger.error(traceback.format_exc())
 
     def _auto_accept_execution(self, context):
         """Auto-accept pending execution due to scene changes."""
         try:
 
-            execution_pending = getattr(context.scene, 'kiln_execution_pending', False)
+            execution_pending = getattr(context.scene, "kiln_execution_pending", False)
             if not execution_pending:
                 return
 
             context.scene.kiln_execution_pending = False
 
-            for prop in ['kiln_pre_exec_object_count', 'kiln_pre_exec_material_count',
-                         'kiln_pre_exec_mesh_count', 'kiln_pre_exec_undo_steps']:
+            for prop in [
+                "kiln_pre_exec_object_count",
+                "kiln_pre_exec_material_count",
+                "kiln_pre_exec_mesh_count",
+                "kiln_pre_exec_undo_steps",
+            ]:
                 if hasattr(context.scene, prop):
                     try:
                         del context.scene[prop]
                     except:
                         pass
 
-            if hasattr(context.scene, 'kiln_scene_modified'):
+            if hasattr(context.scene, "kiln_scene_modified"):
                 context.scene.kiln_scene_modified = False
 
             logger.info("Auto-accepted execution due to scene changes")
 
             try:
 
-                logger.debug("Skipping old history update - using new chat message system")
+                logger.debug(
+                    "Skipping old history update - using new chat message system"
+                )
             except Exception as e:
                 logger.warning(f"Old history system cleanup: {str(e)}")
 
             try:
                 for area in bpy.context.screen.areas:
-                    if area.type == 'VIEW_3D':
+                    if area.type == "VIEW_3D":
                         area.tag_redraw()
             except:
                 pass
@@ -198,13 +210,16 @@ class SceneChangeHandler:
                 return
 
             if self._last_scene_name != current_scene_name:
-                self._handle_scene_switch(context, self._last_scene_name, current_scene_name)
+                self._handle_scene_switch(
+                    context, self._last_scene_name, current_scene_name
+                )
 
             self._last_scene_name = current_scene_name
 
         except Exception as e:
             logger.error(f"Error in file load handler: {str(e)}")
             import traceback
+
             logger.error(traceback.format_exc())
 
     @persistent
