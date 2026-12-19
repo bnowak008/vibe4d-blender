@@ -709,7 +709,6 @@ class SettingsView(BaseView):
         current_y = adjustCurrectY(current_y, get_label_height(), get_small_spacing())
 
         links = [
-            ("Github ↗", self._handle_open_github),
             ("Website ↗", self._handle_open_website),
             ("Twitter (X) ↗", self._handle_open_twitter),
             ("Discord ↗", self._handle_open_discord)
@@ -958,14 +957,6 @@ class SettingsView(BaseView):
 
         except Exception as e:
             logger.error(f"Error handling instruction text change: {e}")
-
-    def _handle_open_github(self, segment):
-        """Handle GitHub link click."""
-        try:
-            import webbrowser
-            webbrowser.open("https://github.com/emalakai/vibe4d-blender")
-        except Exception as e:
-            logger.error(f"Error opening GitHub: {e}")
 
     def _handle_open_website(self, segment):
         """Handle website link click."""

@@ -3,6 +3,11 @@
 Status: APPROVED FOR IMPLEMENTATION (not started)
 Branch: start from `openrouter` (5 commits ahead of origin/openrouter). Commit the
 16-file working-tree cleanup FIRST (Phase 0).
+UPDATE (pre-implementation survey): working tree is now CLEAN on `dev` (tracks
+origin/dev) — the 16-file premise is stale; Phase 0 reduces to `python3 build.py`
+rebuild + smoke-test on `dev` HEAD. NEW SCOPE per owner directive: this fork is a
+different project now — ALL EmalakAI and Vibe4D identity references must be removed
+(see new Phase 1.5; Phase 1's conditional Emalak-deletion bullet is unconditional).
 
 Scope notes:
 - The wire protocol is already OpenAI-compatible (`/chat/completions`, `/models`,
@@ -38,8 +43,11 @@ Scope notes:
   - packages/websocket/ (vendored; only consumer api/websocket_client.py was
     already deleted in the working tree) — also removes most of the 76 MB zip
     weight contributed by fonts+websocket; re-measure after.
-- [ ] Delete Emalak relics ONLY IF confirmed nothing user-facing breaks
-      (grep before each deletion):
+- [ ] Delete Emalak relics (UNCONDITIONAL per rebrand directive — was "ONLY IF";
+      the ordering note below still applies; folded into Phase 1.5):
+      PROGRESS: api/client.py + auth/ package DELETED (call sites rewired to a
+      neutral HEAD https://openrouter.ai probe, verified live 200). Remaining:
+      operators/auth.py + WM license/usage props, gated on 3.5/rename.
   - api/client.py (api.emalakai.com license/usage client) — BUT note it is used
     by no_connection_view.check_internet_connection (:283-299) and
     no_connection_view retry handler (:196-234); those call sites get replaced in
@@ -56,6 +64,66 @@ Scope notes:
       (api/client.py:48 — deleted with client) and 'Vibe4D-Blender-Addon/1.0'
       (api/optimized_client.py:329). Single VIBE4D_VERSION constant in __init__.py,
       referenced from optimized_client.
+
+## Phase 1.5 — De-brand: remove EmalakAI + Vibe4D identity (fork rename)
+
+Blocked on ONE decision: the new project name. Needs both a display label and a
+case convention set: label `NewName`, lowercase namespace `newname`, class prefix
+`NEWNAME_OT_/PT_/C_`.
+
+- [ ] 1.5.0 Pick name/namespace (owner). Repo dir `vibe4d-blender` may stay (local
+      path only) — but everything shipped/generated must change.
+- [x] 1.5.1 EmalakAI (unconditional, ~4 sites) — DONE except operators/auth.py +
+      WM props (gated on rename/3.5, listed at end):
+  - api/client.py deleted (after Phase 3.5 replaces its call sites — order matters).
+  - [x] no_connection_view.py: hardcoded `from vibe4d.api.client import api_client`
+    fallback imports (:203-208 retry, :288-295 check_internet_connection) replaced
+    by neutral HEAD https://openrouter.ai probe (upgrade to provider-aware probe in
+    3.5). Also kills the literal `vibe4d` module name at 2 call sites.
+  - [x] settings_view.py:966 `github.com/emalakai/vibe4d-blender` → GitHub link
+    removed from links list + handler deleted (re-add when fork repo URL exists).
+  - [x] api/client.py + [x] auth/ stub package deleted. operators/auth.py (opens
+      vibe4d.com + upstream Discord invite), WM license/usage props
+      (properties.py:217-310) and operators/bridge.py deletion remain gated on
+      rename + 3.5.
+- [ ] 1.5.2 Mechanical rename (scripted sed + review, ~35 files):
+  - Identifiers: `VIBE4D_OT_*/VIBE4D_PT_*/VIBE4D_C*` class names + bl_idname
+    strings, Scene/WM `vibe4d_*` property names (properties.py + ALL getattr/setattr
+    string call sites — history_manager/executor/request_builder/instructions_manager
+    use string literals), logger names (utils/logger.py + log_buffer.py:67-68 must
+    change together or log capture silently dies), thread prefixes
+    (async_compat.py:35,45), image datablock prefixes (viewport_button.py:105,
+    image.py:172).
+  - Branding: bl_info name/author/location/doc_url (`vibe4d.com` must go),
+    bl_label/bl_category "Vibe4D", module docstrings "for Vibe4D addon", request
+    metadata name/author (request_builder.py:148-161), User-Agent
+    `Vibe4D-Blender-Addon/1.0` (optimized_client.py:329), temp file
+    `vibe4d_last_request.json` (enhanced_openrouter_client.py:257).
+  - CRITICAL lockstep: request_builder.py:111-126 finds the addon module by
+    `bl_info['name']=='Vibe4D'` OR `'vibe4d' in module_name` — update matcher with
+    the new name or version detection silently degrades.
+  - tools_api.py: ~16 `>>> import vibe4d` doctest examples → new package import
+    (public API name = installed package dir, see 1.5.3).
+- [ ] 1.5.3 Package/artifacts: build.py addon_dir_name + zip name (:53,61) →
+      `<newname>.zip`; dev_clean_install.sh (:8,56,65) config/addon dirs;
+      no_connection_view & any other `from vibe4d...` fallback imports (grep the
+      whole tree; dev scripts included).
+- [ ] 1.5.4 Config-dir migration: ~/.config/blender/vibe4d → .../<newname>
+      (storage.py:39-43, snapshot_manager.py:53-56, error_learning.py:22,
+      history_manager.py:802, async_storage.py:755 — plus the Flatpak twin).
+      First-run move-or-copy in SecureStorage._get_config_dir; MUST NOT lose
+      openrouter.json (the user's API key) or settings/instructions/snapshots.
+- [ ] 1.5.5 .blend compat decision: renamed Scene props load as absent in old
+      files (Blender drops unknown IDs silently — chat history/model/instruction
+      per-file state resets). Either ship a one-time load_post migration (old props
+      registered temporarily as private `<ns>_legacy_*` mirrors) or explicitly
+      accept per-file reset. Recommend: accept (dev fork), document in README.
+- [ ] 1.5.6 Verify: `python3 -m compileall .`; grep -rIi 'vibe4d|emalak' must be
+      clean outside this plan file; Blender register/unregister + smoke chat;
+      check nothing references old bpy.ops IDs externally (keymaps, user macros).
+- NOTE: Phase 2/3 bullets below still say `scene.vibe4d_model`,
+      `VIBE4D_OT_enter_model`, `bpy.ops.vibe4d.enter_model`, etc. — implement them
+      directly with the new names (pre-rename identifiers, not extra work).
 
 ## Phase 2 — Correctness bug fixes (pre-feature)
 
@@ -193,7 +261,8 @@ llama-server :8080/v1, vLLM :8000/v1).
 
 ## Phase 5 — Docs & guardrails
 
-- [ ] README rewrite (currently documents deleted Chainlit architecture):
+- [ ] README rewrite (currently documents deleted Chainlit architecture; no
+      Vibe4D/EmalakAI/upstream mentions — Phase 1.5 identity):
       screenshots, OpenRouter onboarding, NEW local-server section (Ollama/LM Studio
       quickstart), tools list (match engine/tools.py registry), troubleshooting.
 - [ ] Minimal test suite (none exists for our code): pytest, import-safe modules

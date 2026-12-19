@@ -199,13 +199,7 @@ class NoConnectionView(BaseView):
 
         try:
 
-            try:
-                from ...api.client import api_client
-            except ImportError:
-
-                from vibe4d.api.client import api_client
-
-            success, _ = api_client._make_request("/v1/license/verify", {"license_key": "test"})
+            success = self.check_internet_connection()
 
             if success:
 
@@ -282,18 +276,19 @@ class NoConnectionView(BaseView):
 
     @staticmethod
     def check_internet_connection() -> bool:
-        """Check if internet connection is available."""
+        """Check if internet connection is available.
+
+        Probes the actual LLM backend (OpenRouter) rather than any license
+        service. Provider-aware probing (local OpenAI-compatible servers)
+        arrives with the provider config in plan Phase 3.5.
+        """
         try:
-            try:
-                from ...api.client import api_client
-            except ImportError:
-
-                from vibe4d.api.client import api_client
-
-            api_client.timeout = 5
-            success, _ = api_client._make_request("/v1/license/verify", {"license_key": "test"})
-            api_client.timeout = 30
-            return success
+            import urllib.request
+            request = urllib.request.Request(
+                "https://openrouter.ai", method="HEAD",
+                headers={"User-Agent": "blender-ai-addon"})
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return response.status < 500
         except Exception as e:
             logger.debug(f"Internet connection check failed: {e}")
             return False
