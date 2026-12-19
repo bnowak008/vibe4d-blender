@@ -15,3 +15,4 @@ dist/
 
 # Agent runtime data (plans in .agent/plans stay tracked)
 .agent/.data/
+.agent/browser.json

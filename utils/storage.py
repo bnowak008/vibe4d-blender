@@ -10,9 +10,45 @@ import shutil
 import tempfile
 import time
 from pathlib import Path
-from typing import Dict, Optional, List
+from typing import Any, Dict, Optional, List
 
 from .logger import logger
+
+# --- LLM provider config (plan Phase 3) ------------------------------------
+# Local-first: openai_compat is the default provider type (Ollama speaks the
+# OpenAI HTTP dialect out of the box); OpenRouter stays fully supported with
+# its key flow in openrouter.json unchanged.
+PROVIDER_OPENAI_COMPAT = "openai_compat"
+PROVIDER_OPENROUTER = "openrouter"
+PROVIDER_TYPES = (PROVIDER_OPENAI_COMPAT, PROVIDER_OPENROUTER)
+
+LOCAL_DEFAULT_BASE_URL = "http://localhost:11434/v1"  # Ollama
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+
+DEFAULT_PROVIDER_TIMEOUTS = {PROVIDER_OPENAI_COMPAT: 300, PROVIDER_OPENROUTER: 120}
+DEFAULT_HISTORY_TOKEN_BUDGETS = {PROVIDER_OPENAI_COMPAT: 750, PROVIDER_OPENROUTER: 1500}
+
+
+def normalize_provider_base_url(base_url: Optional[str]) -> Optional[str]:
+    """Normalize an OpenAI-compatible server base URL.
+
+    Rules (plan 3.1): require an http(s):// scheme, strip trailing slashes,
+    block 0.0.0.0 (not a connectable client address).
+
+    Returns:
+        The normalized URL string, or None when the value is unusable.
+    """
+    url = (base_url or "").strip()
+    url = url.rstrip("/")
+    if not url or "://" not in url:
+        return None
+    scheme, rest = url.split("://", 1)
+    if scheme.lower() not in ("http", "https"):
+        return None
+    host = rest.split("/", 1)[0]
+    if not host or host == "0.0.0.0" or host.startswith("0.0.0.0:"):
+        return None
+    return url
 
 
 class SecureStorage:
@@ -24,6 +60,7 @@ class SecureStorage:
         self.instructions_file = self.config_dir / "instructions.json"
         self.settings_file = self.config_dir / "settings.json"
         self.openrouter_file = self.config_dir / "openrouter.json"
+        self.provider_file = self.config_dir / "provider.json"
 
         self._migrate_legacy_config_dir()
         self.config_dir.mkdir(parents=True, exist_ok=True)
@@ -507,6 +544,149 @@ class SecureStorage:
             logger.error(f"Failed to clear OpenRouter API key: {str(e)}")
             return False
 
+    # ------------------------------------------------------------------
+    # LLM provider config (provider.json) — plan Phase 3.1
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _sanitize_provider_config(raw: Any) -> Optional[Dict[str, Any]]:
+        """Validate/normalize a raw provider config dict.
+
+        Returns a clean dict with keys type, base_url, api_key, timeout,
+        temperature, max_tokens, history_token_budget — or None when the
+        config is unusable (unknown provider type).
+        """
+        if not isinstance(raw, dict):
+            return None
+
+        provider_type = str(raw.get("type") or "").strip().lower()
+        if provider_type not in PROVIDER_TYPES:
+            return None
+
+        if provider_type == PROVIDER_OPENROUTER:
+            base_url = OPENROUTER_BASE_URL
+        else:
+            base_url = normalize_provider_base_url(raw.get("base_url")) or LOCAL_DEFAULT_BASE_URL
+
+        api_key = (str(raw.get("api_key") or "").strip()) or None
+
+        def _pos_int(value: Any) -> Optional[int]:
+            if value is None:
+                return None
+            try:
+                ivalue = int(value)
+            except (TypeError, ValueError):
+                return None
+            return ivalue if ivalue > 0 else None
+
+        temperature = None
+        if raw.get("temperature") is not None:
+            try:
+                tvalue = float(raw.get("temperature"))
+                if 0.0 <= tvalue <= 2.0:
+                    temperature = tvalue
+            except (TypeError, ValueError):
+                temperature = None
+
+        return {
+            "type": provider_type,
+            "base_url": base_url,
+            "api_key": api_key,
+            "timeout": _pos_int(raw.get("timeout")),
+            "temperature": temperature,
+            "max_tokens": _pos_int(raw.get("max_tokens")),
+            "history_token_budget": _pos_int(raw.get("history_token_budget")),
+        }
+
+    def save_provider_config(self, config: Dict[str, Any]) -> bool:
+        """Persist the LLM provider config to provider.json (atomic write)."""
+        try:
+            clean = self._sanitize_provider_config(config)
+            if clean is None:
+                logger.error("Refusing to save invalid provider config")
+                return False
+            if self._atomic_write(self.provider_file, clean):
+                logger.info(
+                    f"Provider config saved: type={clean['type']}, base_url={clean['base_url']}")
+                return True
+            return False
+        except Exception as e:
+            logger.error(f"Failed to save provider config: {str(e)}")
+            return False
+
+    def load_provider_config(self) -> Dict[str, Any]:
+        """Load the effective LLM provider config.
+
+        When provider.json is absent (or corrupt) the effective config is
+        local-first, except that users who already saved an OpenRouter key
+        keep their existing key flow unchanged:
+          1. saved provider.json  -> as configured
+          2. openrouter.json key  -> openrouter provider
+          3. otherwise            -> local default (Ollama at :11434)
+
+        The returned dict always carries: type, base_url, api_key, timeout,
+        temperature, max_tokens, history_token_budget, plus the derived keys
+        'requires_api_key' and 'is_saved'.
+        """
+        config = None
+        is_saved = False
+        try:
+            if self.provider_file.exists():
+                with open(self.provider_file, "r") as f:
+                    config = self._sanitize_provider_config(json.load(f))
+                is_saved = config is not None
+                if config is None:
+                    logger.warning(
+                        "Invalid provider.json content — falling back to provider defaults")
+        except Exception as e:
+            logger.error(f"Failed to load provider config: {str(e)}")
+
+        if config is None:
+            openrouter_key = self.load_openrouter_api_key()
+            if openrouter_key:
+                config = self._sanitize_provider_config(
+                    {"type": PROVIDER_OPENROUTER, "api_key": openrouter_key})
+            else:
+                config = self._sanitize_provider_config(
+                    {"type": PROVIDER_OPENAI_COMPAT, "base_url": LOCAL_DEFAULT_BASE_URL})
+
+        # OpenRouter keeps trusting openrouter.json (settings view key section) first.
+        if config["type"] == PROVIDER_OPENROUTER:
+            openrouter_key = self.load_openrouter_api_key()
+            if openrouter_key:
+                config["api_key"] = openrouter_key
+
+        config["is_saved"] = is_saved
+        config["requires_api_key"] = config["type"] == PROVIDER_OPENROUTER
+        return config
+
+    def clear_provider_config(self) -> bool:
+        """Delete provider.json (falls back to effective defaults on next load)."""
+        try:
+            if self.provider_file.exists():
+                self.provider_file.unlink()
+                logger.info("Provider config cleared")
+            return True
+        except Exception as e:
+            logger.error(f"Failed to clear provider config: {str(e)}")
+            return False
+
+    def has_credentials(self) -> bool:
+        """True when the current provider can start chatting right away.
+
+        OpenRouter needs a stored key; a local OpenAI-compatible server is
+        usable once the user explicitly saved a provider config (no key
+        required). Fresh installs without either land on the auth view.
+        """
+        try:
+            config = self.load_provider_config()
+            if config["type"] == PROVIDER_OPENROUTER:
+                return bool((config.get("api_key") or "").strip())
+            return bool(config.get("is_saved"))
+        except Exception as e:
+            logger.error(f"Failed to determine credentials state: {str(e)}")
+            return False
+
 
 secure_storage = SecureStorage()
 
@@ -535,6 +715,7 @@ def repair_storage(backup_path: Optional[str] = None, repair_level: str = "auto"
         storage.instructions_file,
         storage.settings_file,
         storage.openrouter_file,
+        storage.provider_file,
     ]
 
     def _parses(path: Path) -> Optional[bool]:
@@ -605,7 +786,9 @@ def reset_storage(preserve_config: bool = True) -> bool:
 
     Deletes the credentials, settings and instructions files so the addon
     starts from defaults. When ``preserve_config`` is True the OpenRouter API
-    key (openrouter.json) is kept so the user does not have to re-authenticate.
+    key (openrouter.json) and the provider config (provider.json) are kept so
+    the user does not have to re-authenticate or re-point the addon at a local
+    model server.
 
     Returns:
         bool: True if all targeted files are gone afterwards.
@@ -619,6 +802,7 @@ def reset_storage(preserve_config: bool = True) -> bool:
     ]
     if not preserve_config:
         files.append(storage.openrouter_file)
+        files.append(storage.provider_file)
 
     all_cleared = True
     for file_path in files:

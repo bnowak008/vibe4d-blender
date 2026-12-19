@@ -98,7 +98,18 @@ class NoConnectionView(BaseView):
                                           layout_params['icon_height'])
         components['no_internet_icon'] = no_internet_icon
 
-        title_text = Label("No connection",
+        provider = self.get_provider_config_safe()
+        is_local = provider.get("type") == "openai_compat"
+
+        if is_local:
+            title = "Model server unreachable"
+            subtitle = ("Kiln cannot reach the local model server at\n"
+                        f"{provider.get('base_url', '')} (is it running?)")
+        else:
+            title = "No connection"
+            subtitle = "Kiln cannot work without internet.\nPlease check your connection."
+
+        title_text = Label(title,
                            layout_params['center_x'] - layout_params['title_width'] // 2,
                            positions['title_y'],
                            layout_params['title_width'],
@@ -109,7 +120,7 @@ class NoConnectionView(BaseView):
         title_text.style.text_color = (1.0, 1.0, 1.0, 1.0)
         components['title_text'] = title_text
 
-        subtitle_text = Label("Kiln cannot work without internet.\nPlease check your connection.",
+        subtitle_text = Label(subtitle,
                               layout_params['center_x'] - layout_params['subtitle_width'] // 2,
                               positions['subtitle_y'],
                               layout_params['subtitle_width'],
@@ -203,11 +214,17 @@ class NoConnectionView(BaseView):
 
             if success:
 
-                import bpy
-                context = bpy.context
-                is_authenticated = getattr(context.window_manager, 'kiln_authenticated', False)
+                # Provider-aware credentials check (plan 3.5): an OpenRouter key
+                # or a saved provider config (local server, no key needed)
+                # both count — the old kiln_authenticated WM flag is gone.
+                has_credentials = False
+                try:
+                    from ....utils.storage import secure_storage
+                    has_credentials = secure_storage.has_credentials()
+                except Exception:
+                    pass
 
-                if is_authenticated:
+                if has_credentials:
 
                     if self.callbacks.get('on_view_change'):
                         from ..ui_factory import ViewState
@@ -221,7 +238,7 @@ class NoConnectionView(BaseView):
                         logger.info("Connection restored - switching to auth view")
             else:
 
-                logger.warning("Connection test failed - still no internet")
+                logger.warning("Connection test failed - provider still unreachable")
                 self._update_retry_button_text("Still no connection")
 
         except Exception as e:
@@ -275,20 +292,51 @@ class NoConnectionView(BaseView):
             return False
 
     @staticmethod
-    def check_internet_connection() -> bool:
-        """Check if internet connection is available.
+    def get_provider_config_safe() -> Dict[str, Any]:
+        """Load provider config, degrading to OpenRouter behavior on any error."""
+        try:
+            from ....utils.storage import secure_storage
+            return secure_storage.load_provider_config()
+        except Exception as e:
+            logger.debug(f"Provider config unavailable ({e}); assuming OpenRouter")
+            return {"type": "openrouter", "base_url": "https://openrouter.ai/api/v1"}
 
-        Probes the actual LLM backend (OpenRouter) rather than any license
-        service. Provider-aware probing (local OpenAI-compatible servers)
-        arrives with the provider config in plan Phase 3.5.
+    @staticmethod
+    def check_internet_connection() -> bool:
+        """Check that the configured LLM backend is reachable.
+
+        Provider-aware (plan 3.5): local OpenAI-compatible servers are probed
+        directly at {base_url}/models with a 5s timeout — localhost works with
+        no internet at all. OpenRouter keeps the neutral HEAD probe. Any HTTP
+        status < 500 counts as reachable (local servers ignore auth).
         """
+        provider = NoConnectionView.get_provider_config_safe()
         try:
             import urllib.request
+            import urllib.error
+
+            if provider.get("type") == "openai_compat":
+                base_url = (provider.get("base_url") or "").rstrip("/")
+                if not base_url:
+                    return False
+                request = urllib.request.Request(
+                    f"{base_url}/models",
+                    headers={"User-Agent": "kiln-blender-addon"})
+                try:
+                    with urllib.request.urlopen(request, timeout=5) as response:
+                        return response.status < 500
+                except urllib.error.HTTPError as http_err:
+                    # Server answered — reachable, whatever the status.
+                    return http_err.code < 500
+                except Exception:
+                    # Connection refused/timeout — server not up (or wrong URL).
+                    return False
+
             request = urllib.request.Request(
                 "https://openrouter.ai", method="HEAD",
                 headers={"User-Agent": "blender-ai-addon"})
             with urllib.request.urlopen(request, timeout=5) as response:
                 return response.status < 500
         except Exception as e:
-            logger.debug(f"Internet connection check failed: {e}")
+            logger.debug(f"Provider connectivity check failed ({provider.get('type')}): {e}")
             return False

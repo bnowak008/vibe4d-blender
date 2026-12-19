@@ -467,13 +467,16 @@ class UIManager:
             current_chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
             logger.info(f"🚀 Starting API generation for chat_id='{current_chat_id}' in scene '{context.scene.name if context.scene else 'None'}'")
 
-            api_key = secure_storage.load_openrouter_api_key()
-            if not api_key:
+            provider_cfg = secure_storage.load_provider_config()
+            api_key = provider_cfg.get("api_key")
+            if not api_key and provider_cfg.get("type") == "openrouter":
                 logger.error("OpenRouter API key not set")
                 self._handle_api_error("Please set your OpenRouter API key in settings")
                 return
 
-            enhanced_openrouter_client.set_api_key(api_key)
+            # Local OpenAI-compatible servers may run without any key — the
+            # client resolves endpoint/auth from the provider config itself.
+            enhanced_openrouter_client.set_api_key(api_key or "")
 
             selected_model = getattr(context.scene, 'kiln_model', LLMRequestBuilder.DEFAULT_MODEL)
 

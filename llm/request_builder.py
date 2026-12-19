@@ -698,6 +698,21 @@ class LLMRequestBuilder :
         if not selected_model:
             selected_model = LLMRequestBuilder.DEFAULT_MODEL
 
+        # Provider config (plan 3.7): sampling params, local token budget and
+        # OpenRouter-only extras. Falls back to OpenRouter behavior if storage
+        # is unavailable.
+        try:
+            from ..utils.storage import secure_storage, DEFAULT_HISTORY_TOKEN_BUDGETS
+            provider_cfg = secure_storage.load_provider_config()
+        except Exception as e:
+            logger.debug(f"Provider config unavailable for request build: {e}")
+            provider_cfg = {"type": "openrouter", "temperature": None, "max_tokens": None,
+                            "history_token_budget": None}
+            DEFAULT_HISTORY_TOKEN_BUDGETS = {"openrouter": 1500}
+        provider_type = provider_cfg.get("type", "openrouter")
+        history_token_budget = provider_cfg.get("history_token_budget") or \
+            DEFAULT_HISTORY_TOKEN_BUDGETS.get(provider_type, 1500)
+
         blender_version = LLMRequestBuilder._get_blender_version()
 
         # Get scene context for intelligent system message generation
@@ -727,7 +742,7 @@ class LLMRequestBuilder :
             optimized_history = semantic_history_manager.optimize_history(
                 raw_history, 
                 prompt,
-                max_tokens=1500  # Limit history to 1500 tokens
+                max_tokens=history_token_budget  # 1500 OpenRouter / 750 local default
             )
             messages.extend(optimized_history)
 
@@ -762,6 +777,19 @@ class LLMRequestBuilder :
         sanitized_messages = LLMRequestBuilder._sanitize_messages(messages)
         
         request: Dict[str, Any] = {"model": selected_model, "messages": sanitized_messages, "stream": True}
+
+        # Sampling params from provider config (plan 3.7) — only sent when the
+        # user configured them, so untouched providers see the exact old payload.
+        if provider_cfg.get("temperature") is not None:
+            request["temperature"] = provider_cfg["temperature"]
+        if provider_cfg.get("max_tokens"):
+            request["max_tokens"] = provider_cfg["max_tokens"]
+
+        # Token usage in the final SSE chunk — OpenRouter only; some local
+        # servers (older llama.cpp builds) reject unknown fields, so omit for
+        # openai_compat (plan 3.7).
+        if provider_type == "openrouter":
+            request["stream_options"] = {"include_usage": True}
 
         # Get all tools and select relevant ones based on prompt (token optimization)
         all_tools = LLMRequestBuilder._get_blender_tools()

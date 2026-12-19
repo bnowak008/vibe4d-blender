@@ -639,7 +639,7 @@ class ImprovedUIFactory:
             return False
 
     def switch_to_appropriate_view_on_startup(self):
-        """Switch to the appropriate view on startup based on OpenRouter API key and connectivity."""
+        """Switch to the appropriate view on startup based on provider config and connectivity."""
         try:
             import bpy
             context = bpy.context
@@ -647,15 +647,16 @@ class ImprovedUIFactory:
             if not self.check_and_handle_connectivity():
                 return
 
-            # Check if OpenRouter API key is configured
+            # Credentials check (plan 3.5): an OpenRouter key OR a saved
+            # provider config (local server needs no key) both mean the user
+            # can chat right away.
             try:
                 from ...utils.storage import secure_storage
-                api_key = secure_storage.load_openrouter_api_key()
-                has_api_key = bool(api_key and api_key.strip())
+                has_credentials = secure_storage.has_credentials()
             except Exception:
-                has_api_key = False
+                has_credentials = False
 
-            if has_api_key:
+            if has_credentials:
                 self.switch_to_view(ViewState.MAIN)
             else:
                 self.switch_to_view(ViewState.AUTH)

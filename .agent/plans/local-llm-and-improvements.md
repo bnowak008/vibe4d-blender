@@ -1,8 +1,9 @@
 # Plan: Local LLM Support + Improvements
 
-Status: PHASES 0, 1, 1.5, 2 COMPLETE (2026-12-18). Chat round-trip smoke WAIVED by
-owner — first live end-to-end check happens in Phase 3 against local Ollama.
-Next: Phase 3 (local LLM provider abstraction).
+Status: PHASES 0, 1, 1.5, 2 COMPLETE (2026-12-18). PHASE 3 CODE-COMPLETE +
+offline-validated (2026-12-18, see Validation log): only the live Ollama/LM Studio
+matrix (3.8 hardware half) and the manual Blender smoke of the new Settings
+section remain. Next: Phase 4 (or first live local-server chat round-trip).
 Branch: all work directly on `dev` per owner ("stay on this branch"); the old
 openrouter/feat-branch premise below is superseded. Historical: Phase 1.5
 (de-brand, Vibe4D → Kiln) executed in ac9cef3 + febaa52.
@@ -228,14 +229,14 @@ just no longer the assumed default. openai_compat =
 any server speaking OpenAI HTTP (Ollama :11434/v1, LM Studio :1234/v1, llama.cpp
 llama-server :8080/v1, vLLM :8000/v1).
 
-- [ ] 3.1 **Storage** (utils/storage.py): add provider.json via existing
+- [x] 3.1 **Storage** (utils/storage.py): add provider.json via existing
       `_atomic_write` pattern (see openrouter key methods :440-480):
       `save_provider_config()/load_provider_config()/clear_provider_config()`.
       Defaults (local-first): type=openai_compat,
       base_url=http://localhost:11434/v1 (Ollama), api_key=None; when
       type=openrouter, fall back to the openrouter.json key as today.
       Normalize base_url: strip trailing '/', require http(s)://, block 0.0.0.0.
-- [ ] 3.2 **Client** (api/enhanced_openrouter_client.py):
+- [x] 3.2 **Client** (api/enhanced_openrouter_client.py):
   - Replace class constant BASE_URL (:64) with instance resolution:
     `self._resolve_base_url()` from provider config; with no saved config resolve
     to the LOCAL default (Ollama URL from 3.1), not OpenRouter (local-first).
@@ -250,14 +251,14 @@ llama-server :8080/v1, vLLM :8000/v1).
   - fetch_models (:1005): works unchanged for `/v1/models`; add local parsing —
     Ollama/LM Studio return {data:[{id,...}]} (already handled); mark
     supports_tools=None ("unknown") for local and let the picker show them anyway.
-- [ ] 3.3 **Model picker** (operators/model_selector.py):
+- [x] 3.3 **Model picker** (operators/model_selector.py):
   - When provider is openai_compat: do NOT filter by supports_tools (:24-25) —
     local /models never advertises it and the list would be empty.
   - Add `VIBE4D_OT_enter_model` operator (bpy.ops.vibe4d.enter_model, StringProperty
     + invoke_props_dialog) for manual model ids; writes scene.vibe4d_model +
     settings_manager.save_settings.
   - Show tool-support as a hint only; real capability is per-model/per-server.
-- [ ] 3.4 **Settings UI** (ui/advanced/views/settings_view.py): new "LLM Provider"
+- [x] 3.4 **Settings UI** (ui/advanced/views/settings_view.py): new "LLM Provider"
       section above the API key section (:539 area; follow the api_key_section_title
       section pattern; the old "links" section at :702 was deleted in the de-brand):
       - provider type toggle (Local/OpenAI-compatible | OpenRouter), default Local
@@ -268,7 +269,7 @@ llama-server :8080/v1, vLLM :8000/v1).
         (:886-935 validate/save flow to copy).
       - persist via provider config from 3.1; on save, refresh model cache
         (operators.model_selector._cached_models reset + VIBE4D_OT_RefreshModels).
-- [ ] 3.5 **Connection gating** (critical: offline local use must work):
+- [x] 3.5 **Connection gating** (critical: offline local use must work):
   - no_connection_view.check_internet_connection currently does an interim neutral
     HEAD https://openrouter.ai (Emalak dependency already removed in 1.5.1 — but
     it still internet-gates local users, MUST be fixed here): provider-aware probe
@@ -279,11 +280,11 @@ llama-server :8080/v1, vLLM :8000/v1).
     config as 'has credentials' when key not required), no_connection_view retry
     handler (:196-234, drop the vibe4d_authenticated branch), manager.py:2764-2769.
   - Only then proceed with Phase 1's Emalak relic deletions.
-- [ ] 3.6 **Auth view onboarding** (ui/advanced/views/auth_view.py): add a small
+- [x] 3.6 **Auth view onboarding** (ui/advanced/views/auth_view.py): add a small
       "Use local model server instead" toggle/link that reveals endpoint input and
       skips key validation (call provider-aware validate from 3.2). Keep existing
       OpenRouter path as default.
-- [ ] 3.7 **Request builder** (llm/request_builder.py build_openrouter_request :610):
+- [x] 3.7 **Request builder** (llm/request_builder.py build_openrouter_request :610):
   - Add `temperature` and `max_tokens` from provider config to the request dict
     (currently neither is ever sent; temperature is a dead README claim).
   - Local mode token budget: lower history cap (1500→config, default 750) and keep
@@ -292,6 +293,10 @@ llama-server :8080/v1, vLLM :8000/v1).
   - Add `stream_options: {"include_usage": true}` ONLY for openrouter (some local
     servers reject unknown fields — test on Ollama/LM Studio; omit on openai_compat).
 - [ ] 3.8 **Compatibility validation matrix** (manual, from Blender or a REPL):
+      (PARTIAL 2026-12-18: mock OpenAI-compatible server matrix PASS — see
+      Validation log; live Ollama/LM Studio/llama-server runs still pending —
+      no local server on the dev box. Run `.tmp/provider_smoke.py` for the
+      offline matrix.)
   - Ollama: `ollama serve`, base http://localhost:11434/v1; test qwen2.5-coder +
     llama3.1 tool calling; check SSE chunk boundaries + [DONE].
   - LM Studio local server (:1234/v1); llama.cpp llama-server (:8080/v1).
@@ -406,3 +411,53 @@ llama-server :8080/v1, vLLM :8000/v1).
   dead `query` UI branch removed. Tool schemas: render_async/get_render_result/
   cancel_render/list_active_renders now exposed (15 total, all registered;
   aliases intentionally unexposed). compileall clean package-wide.
+- 2026-12-18 Phase 3 CODE-COMPLETE (3.1–3.7 done, 3.8 partial):
+  * 3.1 storage.py: provider.json (save/load/clear_provider_config,
+    normalize_provider_base_url — requires http(s)://, strips trailing '/',
+    blocks 0.0.0.0; openrouter type pins base_url to the OpenRouter constant;
+    invalid local URL falls back to the Ollama default — the Settings UI
+    pre-validates input with an inline error before save). load returns
+    derived requires_api_key + is_saved; openrouter still trusts
+    openrouter.json (schema key: openrouter_api_key). repair/reset include
+    provider.json.
+  * 3.2 client: per-request _resolve_base_url/_resolve_timeout/_build_headers
+    from provider config (openai_compat default timeout 300s); local servers
+    get no Authorization unless a key is set and skip HTTP-Referer/X-Title;
+    validate_api_key/fetch_models treat any <500 /models answer as "server
+    ok"; local models report supports_tools=None.
+  * 3.3 model_selector: no supports_tools filter for openai_compat;
+    KILN_OT_EnterModel (kiln.enter_model, registered via classes list) for
+    manual ids; __kiln_no_models__ fallback enum item when a local list is
+    not fetched yet.
+  * 3.4 settings_view: new "LLM Provider" section above the API key section
+    — type toggle (Local/OpenRouter), base URL + optional masked key input
+    (key row shown for local: some proxied local servers do want one; plan
+    said "remote only" but OpenRouter already has its own key section), Save
+    (normalize → provider.json → model-cache reset + background prefetch),
+    "Test connection" (threaded validate_api_key probe, status label).
+    Manual immediate-mode layout mirrored in update_layout; geometry from
+    get_provider_container_height().
+  * 3.5 gating: no_connection_view.check_internet_connection probes
+    {base_url}/models (5s, any <500 = reachable) for openai_compat / HEAD
+    openrouter.ai otherwise; retry handler + view copy provider-aware
+    ("Model server unreachable …"); ui_factory startup gating uses
+    secure_storage.has_credentials() (key OR saved local config); manager
+    api-key error only when type==openrouter.
+  * 3.6 auth_view: "Or use a local model server (Ollama, LM Studio) →" link
+    under the openrouter.ai link → saves openai_compat config and re-runs
+    startup view selection (lands MAIN if server answers, NO_CONNECTION with
+    local hints if not). Endpoint editing lives in Settings (deliberate
+    simplification of the plan's "reveals endpoint input").
+  * 3.7 request_builder: temperature/max_tokens sent only when configured;
+    history budget from provider config (750 local / 1500 openrouter
+    default); stream_options include_usage gated to openrouter only.
+  * VALIDATION: python3 -m compileall clean package-wide. Offline matrix
+    (.tmp/provider_smoke.py, fake HOME + mock OpenAI-compat server):
+    29/29 PASS — URL normalization, fresh-install local-first defaults,
+    save/load/clear round-trips, openrouter URL pinning + key retention,
+    legacy openrouter.json fallback, has_credentials gating, fetch_models
+    against mock, supports_tools=None for local, keyless validate + dead-port
+    failure, and a full keyless SSE chat round-trip (delta "4" + [DONE])
+    through the real streaming pipeline. Live Ollama/LM Studio/llama-server
+    runs still pending (none installed on the dev box); manual Blender smoke
+    of the Settings Provider section pending.

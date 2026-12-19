@@ -59,18 +59,28 @@ class StreamingResponse:
 
 
 class EnhancedOpenRouterClient:
-    """Enhanced OpenRouter client with performance optimizations."""
-    
-    BASE_URL = "https://openrouter.ai/api/v1"
+    """Enhanced OpenAI-compatible client (OpenRouter + local LLM servers).
+
+    Speaks the OpenAI HTTP dialect (/chat/completions, /models, SSE deltas).
+    The endpoint, auth header and timeout are resolved per request from the
+    saved provider config (utils/storage.load_provider_config), local-first:
+    with nothing configured the client targets the local Ollama endpoint.
+    """
+
+    # Kept for reference/fallback only — the effective endpoint comes from the
+    # provider config via _resolve_base_url().
+    OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 
     # Hard cap on tool-call continuation rounds per user turn. Prevents a
     # runaway agent loop if the model keeps calling tools without finishing.
     MAX_TOOL_ROUNDS = 12
-    
+
     def __init__(self, enable_compression: bool = True, enable_caching: bool = True,
                  connection_pool_size: int = 10, cache_size: int = 100):
         self.api_key = None
-        self.timeout = 120
+        # None = provider-aware default (openrouter 120s, local 300s — local
+        # CPU models can exceed 120s to first token). Set an int to override.
+        self.timeout = None
         self._is_connecting = False
         self._is_connected = False
         self._current_request_thread = None
@@ -110,9 +120,73 @@ class EnhancedOpenRouterClient:
                    f"caching={enable_caching}, pool_size={connection_pool_size}")
     
     def set_api_key(self, api_key: str):
-        """Set the OpenRouter API key."""
+        """Set the API key (OpenRouter; optional for local OpenAI-compatible servers)."""
         self.api_key = api_key
         logger.debug("API key set in EnhancedOpenRouterClient")
+
+    # ------------------------------------------------------------------
+    # Provider resolution (plan Phase 3.2)
+    # ------------------------------------------------------------------
+
+    def _get_provider_config(self) -> Dict[str, Any]:
+        """Load the effective provider config (lazy import: storage is bpy-free
+        but we keep module import order robust at addon load time)."""
+        try:
+            from ..utils.storage import secure_storage
+            return secure_storage.load_provider_config()
+        except Exception as e:
+            logger.warning(f"Could not load provider config, using OpenRouter default: {e}")
+            return {
+                "type": "openrouter",
+                "base_url": self.OPENROUTER_BASE_URL,
+                "api_key": None,
+                "timeout": None,
+                "requires_api_key": True,
+            }
+
+    def _resolve_base_url(self, provider: Optional[Dict[str, Any]] = None) -> str:
+        """Resolve the OpenAI-compatible base URL from the provider config."""
+        provider = provider or self._get_provider_config()
+        base = (provider.get("base_url") or "").strip().rstrip("/")
+        return base or self.OPENROUTER_BASE_URL
+
+    def _resolve_timeout(self, provider: Optional[Dict[str, Any]] = None) -> int:
+        """Effective request timeout: explicit override > provider config > per-type default."""
+        if self.timeout:
+            return self.timeout
+        provider = provider or self._get_provider_config()
+        if provider.get("timeout"):
+            return provider["timeout"]
+        from ..utils.storage import DEFAULT_PROVIDER_TIMEOUTS
+        return DEFAULT_PROVIDER_TIMEOUTS.get(provider.get("type"), 120)
+
+    def _build_headers(self, provider: Dict[str, Any], api_key_override: Optional[str] = None,
+                       for_stream: bool = True) -> Dict[str, str]:
+        """Build auth + metadata headers for the resolved provider.
+
+        Local OpenAI-compatible servers commonly run without auth — the
+        Authorization header is simply omitted when no key is configured.
+        OpenRouter-specific metadata headers are only sent to OpenRouter.
+        """
+        headers: Dict[str, str] = {
+            "Content-Type": "application/json",
+            "Accept": "text/event-stream" if for_stream else "application/json",
+        }
+        if for_stream:
+            headers["Cache-Control"] = "no-cache"
+
+        key = (api_key_override if api_key_override is not None
+               else (self.api_key or provider.get("api_key") or "")).strip()
+        if key:
+            if key.lower().startswith("bearer "):
+                key = key[7:].strip()
+            headers["Authorization"] = f"Bearer {key}"
+
+        if provider.get("type") == "openrouter":
+            headers["HTTP-Referer"] = "https://github.com/kiln/blender-addon"
+            headers["X-Title"] = "Kiln Blender Addon"
+
+        return headers
     
     def is_ready_for_new_request(self) -> bool:
         """Check if client is ready for a new request."""
@@ -140,9 +214,12 @@ class EnhancedOpenRouterClient:
         on_error: Optional[Callable[[str], None]] = None
     ) -> bool:
         """
-        Send a prompt request to OpenRouter API with streaming and optimizations.
+        Send a prompt request to the configured provider (OpenRouter or a
+        local OpenAI-compatible server) with streaming and optimizations.
         """
-        if not self.api_key:
+        provider = self._get_provider_config()
+        has_key = bool((self.api_key or provider.get("api_key") or "").strip())
+        if provider.get("type") == "openrouter" and not has_key:
             if on_error:
                 on_error("OpenRouter API key not set")
             return False
@@ -195,18 +272,13 @@ class EnhancedOpenRouterClient:
             self._is_connected = True
             self._is_connecting = False
             self._update_metrics('requests_total', 1)
-            
-            url = f"{self.BASE_URL}/chat/completions"
-            
-            # Prepare request headers
-            headers = {
-                "Authorization": f"Bearer {self.api_key}",
-                "Content-Type": "application/json",
-                "HTTP-Referer": "https://github.com/kiln/blender-addon",
-                "X-Title": "Kiln Blender Addon",
-                "Accept": "text/event-stream",
-                "Cache-Control": "no-cache"
-            }
+
+            provider = self._get_provider_config()
+            url = f"{self._resolve_base_url(provider)}/chat/completions"
+
+            # Prepare request headers (provider-aware auth; local servers often
+            # run without any key)
+            headers = self._build_headers(provider, for_stream=True)
             
             # Ensure stream is True
             request_data = request_data.copy()
@@ -254,7 +326,8 @@ class EnhancedOpenRouterClient:
             
             # Log request details
             model_name = request_data.get('model', 'N/A')
-            logger.info(f"Sending request to OpenRouter - Model: {model_name}, Messages: {len(request_data.get('messages', []))}, Has tools: {bool(request_data.get('tools'))}")
+            logger.info(f"Sending request to provider '{provider.get('type')}' ({self._resolve_base_url(provider)}) - "
+                        f"Model: {model_name}, Messages: {len(request_data.get('messages', []))}, Has tools: {bool(request_data.get('tools'))}")
             
             # Make optimized HTTP request with streaming
             result = optimized_http_client.request(
@@ -263,7 +336,7 @@ class EnhancedOpenRouterClient:
                 headers=headers,
                 data=json_data,
                 use_cache=False,  # Don't cache streaming requests
-                timeout=self.timeout,
+                timeout=self._resolve_timeout(provider),
                 stream=True  # Enable streaming mode
             )
             
@@ -957,11 +1030,21 @@ class EnhancedOpenRouterClient:
         # Reset SSE parser stats
         self.sse_parser.reset_stats()
     
-    def validate_api_key(self, api_key: str) -> tuple[bool, str]:
-        """Validate an OpenRouter API key using optimized client."""
+    def validate_api_key(self, api_key: Optional[str] = None) -> tuple[bool, str]:
+        """Validate connectivity/credentials against the resolved provider.
+
+        OpenRouter: classic behavior — key required, 200 on /models, 401 = bad key.
+        openai_compat (local-first): "server ok" is any reachable response with
+        status < 500 on /models. Many local servers ignore auth entirely, so a
+        401/403 without a key is NOT an error; only a server that rejects a key
+        we actually sent counts as invalid.
+        """
         try:
+            provider = self._get_provider_config()
+            provider_type = provider.get("type")
+
             # Normalize API key format
-            key = (api_key or "").strip()
+            key = (api_key if api_key is not None else provider.get("api_key") or "").strip()
             if (len(key) >= 2) and ((key[0] == '"' and key[-1] == '"') or (key[0] == "'" and key[-1] == "'")):
                 key = key[1:-1].strip()
             if key.lower().startswith("bearer "):
@@ -970,62 +1053,77 @@ class EnhancedOpenRouterClient:
                 left, right = key.split("=", 1)
                 if left.strip().lower().endswith("api_key") or left.strip().lower().endswith("apikey"):
                     key = right.strip()
-            
-            if not key:
+
+            if provider_type == "openrouter" and not key:
                 return False, "Missing API key"
-            
-            url = f"{self.BASE_URL}/models"
-            
-            headers = {
-                "Authorization": f"Bearer {key}",
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-                "HTTP-Referer": "https://github.com/kiln/blender-addon",
-                "X-Title": "Kiln Blender Addon"
-            }
-            
-            # Use optimized HTTP client for validation
-            result = optimized_http_client.request('GET', url, headers=headers, timeout=10)
-            
-            if result['success'] and result['status_code'] == 200:
+
+            url = f"{self._resolve_base_url(provider)}/models"
+            headers = self._build_headers(provider, api_key_override=key, for_stream=False)
+
+            # Local servers may be slow to answer while loading a model into
+            # memory; give openai_compat a longer probe window.
+            probe_timeout = 10 if provider_type == "openrouter" else 30
+            result = optimized_http_client.request('GET', url, headers=headers, timeout=probe_timeout)
+
+            status = result.get('status_code')
+
+            if provider_type != "openrouter":
+                if status is not None and status < 500:
+                    if status in (401, 403) and key:
+                        return False, f"Server rejected the API key ({status})"
+                    return True, ""
+                if result.get('success'):
+                    return True, ""
+                error_msg = result.get('error') or f"HTTP {status if status is not None else 'no response'}"
+                return False, f"Model server unreachable: {error_msg}"
+
+            if result['success'] and status == 200:
                 return True, ""
             else:
-                error_msg = result.get('error', f"HTTP {result.get('status_code', 'unknown')}")
-                if result['status_code'] == 401:
+                error_msg = result.get('error', f"HTTP {status if status is not None else 'unknown'}")
+                if status == 401:
                     return False, "Unauthorized (401). Invalid API key."
                 return False, error_msg
-                
+
         except Exception as e:
             logger.error(f"Error validating API key: {e}")
             return False, f"Validation error: {str(e)}"
     
-    def fetch_models(self, api_key: str) -> tuple[bool, list, str]:
-        """Fetch available models from OpenRouter API using optimized client."""
+    def fetch_models(self, api_key: Optional[str] = None) -> tuple[bool, list, str]:
+        """Fetch available models from the resolved provider's /models endpoint.
+
+        Works for OpenRouter and any OpenAI-compatible server (Ollama, LM
+        Studio, llama.cpp, vLLM). Local servers do not advertise tool support,
+        so openai_compat models get supports_tools=None ("unknown") unless a
+        field explicitly enables it — the picker must still show them.
+        """
         try:
+            provider = self._get_provider_config()
+            provider_type = provider.get("type")
+
             # Normalize API key
-            key = (api_key or "").strip()
+            key = (api_key if api_key is not None else provider.get("api_key") or "").strip()
             if key.lower().startswith("bearer "):
                 key = key[7:].strip()
-            
-            if not key:
+
+            if provider_type == "openrouter" and not key:
                 return False, [], "Missing API key"
-            
-            url = f"{self.BASE_URL}/models"
-            
-            headers = {
-                "Authorization": f"Bearer {key}",
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-                "HTTP-Referer": "https://github.com/kiln/blender-addon",
-                "X-Title": "Kiln Blender Addon"
-            }
-            
-            # Use optimized HTTP client
-            result = optimized_http_client.request('GET', url, headers=headers, timeout=10)
-            
+
+            url = f"{self._resolve_base_url(provider)}/models"
+            headers = self._build_headers(provider, api_key_override=key, for_stream=False)
+
+            probe_timeout = 10 if provider_type == "openrouter" else 30
+            result = optimized_http_client.request('GET', url, headers=headers, timeout=probe_timeout)
+
             if not result['success']:
+                status = result.get('status_code')
+                # A non-2xx local response still proves the server speaks to us;
+                # only treat unreachable/5xx as fatal for openai_compat.
+                if provider_type != "openrouter" and status is not None and status < 500 \
+                        and not isinstance(result.get('data'), (dict, list)):
+                    return False, [], f"Model server responded with HTTP {status}"
                 error_msg = result.get('error', 'Unknown error')
-                if result['status_code'] == 401:
+                if status == 401:
                     return False, [], "Unauthorized (401). Invalid API key."
                 return False, [], error_msg
             
@@ -1072,14 +1170,19 @@ class EnhancedOpenRouterClient:
                     if any(param.lower() == 'tools' for param in supported_parameters if isinstance(param, str)):
                         supports_tools = True
                 
-                provider = ""
+                # Local servers never advertise tool support — None = unknown,
+                # so the picker can show these models anyway (plan 3.2/3.3).
+                if not supports_tools and provider_type != "openrouter":
+                    supports_tools = None
+                
+                provider_name = ""
                 if '/' in model_id:
-                    provider = model_id.split('/')[0]
+                    provider_name = model_id.split('/')[0]
                 
                 models.append({
                     'id': model_id,
                     'name': name,
-                    'provider': provider,
+                    'provider': provider_name,
                     'supports_tools': supports_tools
                 })
             

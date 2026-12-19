@@ -244,6 +244,13 @@ def get_go_back_button_side_padding():
     return Styles.get_go_back_button_side_padding()
 
 
+def get_provider_container_height():
+    """Height of the LLM provider container: 3 input rows + status line."""
+    return ((get_container_internal_padding() * 2)
+            + 3 * (get_input_height() + get_small_spacing())
+            + get_small_label_height())
+
+
 class ToggleIconButton(Button):
     """Button that displays toggle icons for enabled/disabled states."""
 
@@ -483,6 +490,13 @@ class SettingsView(BaseView):
         self.is_validating_api_key = False
         self.api_key_status = None
 
+        # LLM provider section state (plan 3.4)
+        self.provider_status = None  # None | 'saved' | 'ok' | 'error'
+        self.provider_error = None
+        self.provider_ok_endpoint = None
+        self.is_testing_provider = False
+        self.provider_type = 'openai_compat'
+
     def create_layout(self, viewport_width: int, viewport_height: int) -> Dict[str, Any]:
         """Create the settings view layout."""
         layouts = {}
@@ -535,6 +549,155 @@ class SettingsView(BaseView):
 
         content_start_y = button_y - get_small_spacing()
         current_y = content_start_y
+
+        # --- LLM Provider section (plan 3.4) ---
+        from ....utils.storage import (secure_storage, PROVIDER_OPENAI_COMPAT,
+                                       PROVIDER_OPENROUTER, LOCAL_DEFAULT_BASE_URL,
+                                       OPENROUTER_BASE_URL)
+        provider_cfg = secure_storage.load_provider_config()
+        self.provider_type = provider_cfg.get('type', PROVIDER_OPENAI_COMPAT)
+        provider_base_url = provider_cfg.get('base_url') or (
+            LOCAL_DEFAULT_BASE_URL if self.provider_type == PROVIDER_OPENAI_COMPAT
+            else OPENROUTER_BASE_URL)
+        provider_key = provider_cfg.get('api_key') or ""
+
+        provider_section_title = Label("LLM Provider", get_left_margin(), current_y,
+                                       get_plan_label_width(), get_label_height())
+        provider_section_title.style = get_themed_style("title")
+        provider_section_title.style.font_size = get_font_size()
+        provider_section_title.set_text_align("left")
+        components['provider_section_title'] = provider_section_title
+
+        current_y = adjustCurrectY(current_y, get_label_height(), get_small_spacing())
+
+        provider_container_height = get_provider_container_height()
+        provider_container = Container(get_left_margin(), current_y - provider_container_height,
+                                       viewport_width - get_left_margin() - get_right_margin(),
+                                       provider_container_height)
+        provider_container.style.background_color = DARK_CONTAINER_COLOR
+        provider_container.style.border_color = BORDER_COLOR
+        provider_container.style.border_width = get_thin_border()
+        provider_container.corner_radius = get_container_radius()
+        components['provider_container'] = provider_container
+
+        provider_row_y = current_y - get_container_internal_padding()
+        provider_inner_width = (viewport_width - get_left_margin() - get_right_margin()
+                                - (get_container_internal_padding() * 2))
+        provider_half_width = (provider_inner_width - get_small_spacing()) // 2
+        provider_input_width = provider_inner_width - get_toggle_button_width() - get_small_spacing()
+
+        provider_type_button = Button(self._get_provider_type_label(),
+                                      get_left_margin() + get_container_internal_padding(),
+                                      provider_row_y - get_input_height(),
+                                      provider_half_width, get_input_height(),
+                                      corner_radius=get_small_radius(),
+                                      on_click=self._handle_provider_type_toggle)
+        provider_type_button.style.background_color = TRANSPARENT_COLOR
+        provider_type_button.style.hover_background_color = HOVER_BACKGROUND_COLOR
+        provider_type_button.style.text_color = WHITE_TEXT_COLOR
+        provider_type_button.style.font_size = get_font_size()
+        components['provider_type_button'] = provider_type_button
+
+        test_connection_button = Button("Test connection",
+                                        get_left_margin() + get_container_internal_padding() + provider_half_width + get_small_spacing(),
+                                        provider_row_y - get_input_height(),
+                                        provider_inner_width - provider_half_width - get_small_spacing(),
+                                        get_input_height(),
+                                        corner_radius=get_small_radius(),
+                                        on_click=self._handle_test_provider_click)
+        test_connection_button.style.background_color = TRANSPARENT_COLOR
+        test_connection_button.style.hover_background_color = HOVER_BACKGROUND_COLOR
+        test_connection_button.style.text_color = WHITE_TEXT_COLOR
+        test_connection_button.style.font_size = get_font_size()
+        components['test_connection_button'] = test_connection_button
+
+        provider_row_y -= get_input_height() + get_small_spacing()
+
+        base_url_input = TextInput(
+            x=get_left_margin() + get_container_internal_padding(),
+            y=provider_row_y - get_input_height(),
+            width=provider_input_width,
+            height=get_input_height(),
+            placeholder="http://localhost:11434/v1",
+            multiline=False,
+            auto_resize=False,
+        )
+        base_url_input.set_text(provider_base_url)
+        base_url_input.style = get_themed_style("input")
+        base_url_input.style.font_size = get_font_size()
+        base_url_input.style.background_color = TRANSPARENT_COLOR
+        base_url_input.style.border_color = BORDER_COLOR
+        base_url_input.style.border_width = get_thin_border()
+        base_url_input.corner_radius = get_small_radius()
+        components['base_url_input'] = base_url_input
+
+        provider_save_button = Button("Save",
+                                      get_left_margin() + get_container_internal_padding() + provider_input_width + get_small_spacing(),
+                                      provider_row_y - get_input_height(),
+                                      get_toggle_button_width(), get_input_height(),
+                                      corner_radius=get_small_radius(),
+                                      on_click=self._handle_save_provider_click)
+        provider_save_button.style.background_color = PRIMARY_BUTTON_COLOR
+        provider_save_button.style.hover_background_color = PRIMARY_BUTTON_COLOR
+        provider_save_button.style.text_color = WHITE_TEXT_COLOR
+        provider_save_button.style.font_size = get_font_size()
+        components['provider_save_button'] = provider_save_button
+
+        provider_row_y -= get_input_height() + get_small_spacing()
+
+        provider_key_input = TextInput(
+            x=get_left_margin() + get_container_internal_padding(),
+            y=provider_row_y - get_input_height(),
+            width=provider_input_width,
+            height=get_input_height(),
+            placeholder="API key (optional)",
+            multiline=False,
+            auto_resize=False,
+        )
+        provider_key_input._actual_provider_key = provider_key
+        provider_key_input._is_masked = bool(provider_key)
+        if provider_key:
+            provider_key_input.set_text("•" * min(len(provider_key), 40))
+
+        original_provider_key_click = provider_key_input._on_mouse_click
+        def handle_provider_key_click(event):
+            if provider_key_input._is_masked:
+                provider_key_input._is_masked = False
+                provider_key_input.set_text("")
+                provider_key_input._actual_provider_key = ""
+            return original_provider_key_click(event)
+        provider_key_input._on_mouse_click = handle_provider_key_click
+
+        original_provider_key_text = provider_key_input._on_text_input
+        def handle_provider_key_text(event):
+            if provider_key_input._is_masked:
+                provider_key_input._is_masked = False
+                provider_key_input.set_text("")
+                provider_key_input._actual_provider_key = ""
+            return original_provider_key_text(event)
+        provider_key_input._on_text_input = handle_provider_key_text
+
+        provider_key_input.style = get_themed_style("input")
+        provider_key_input.style.font_size = get_font_size()
+        provider_key_input.style.background_color = TRANSPARENT_COLOR
+        provider_key_input.style.border_color = BORDER_COLOR
+        provider_key_input.style.border_width = get_thin_border()
+        provider_key_input.corner_radius = get_small_radius()
+        provider_key_input.visible = (self.provider_type == PROVIDER_OPENAI_COMPAT)
+        components['provider_key_input'] = provider_key_input
+
+        provider_status_y = provider_row_y - get_small_spacing() - get_small_label_height()
+        provider_status_label = Label(self._get_provider_status_text(),
+                                      get_left_margin() + get_container_internal_padding(),
+                                      provider_status_y,
+                                      provider_inner_width, get_small_label_height())
+        provider_status_label.style = get_themed_style("label")
+        provider_status_label.style.font_size = get_font_size()
+        provider_status_label.style.text_color = self._get_provider_status_color()
+        provider_status_label.set_text_align("left")
+        components['provider_status_label'] = provider_status_label
+
+        current_y = adjustCurrectY(current_y, provider_container_height, get_big_spacing())
 
         api_key_section_title = Label("OpenRouter API Key", get_left_margin(), current_y,
                                       get_plan_label_width(), get_label_height())
@@ -724,6 +887,76 @@ class SettingsView(BaseView):
             current_y = viewport_height
 
         current_y -= get_big_spacing()
+
+        # --- LLM Provider section (plan 3.4) ---
+        if 'provider_section_title' in self.components:
+            from ....utils.storage import PROVIDER_OPENAI_COMPAT
+            provider_container_height = get_provider_container_height()
+            provider_inner_width = (viewport_width - get_left_margin() - get_right_margin()
+                                    - (get_container_internal_padding() * 2))
+            provider_half_width = (provider_inner_width - get_small_spacing()) // 2
+            provider_input_width = provider_inner_width - get_toggle_button_width() - get_small_spacing()
+
+            self.components['provider_section_title'].set_position(get_left_margin(), current_y)
+            self.components['provider_section_title'].set_size(get_plan_label_width(), get_label_height())
+
+            current_y = adjustCurrectY(current_y, get_label_height(), get_small_spacing())
+
+            if 'provider_container' in self.components:
+                self.components['provider_container'].set_position(get_left_margin(),
+                                                                   current_y - provider_container_height)
+                self.components['provider_container'].set_size(
+                    viewport_width - get_left_margin() - get_right_margin(),
+                    provider_container_height)
+
+            provider_row_y = current_y - get_container_internal_padding()
+
+            if 'provider_type_button' in self.components:
+                self.components['provider_type_button'].set_position(
+                    get_left_margin() + get_container_internal_padding(),
+                    provider_row_y - get_input_height())
+                self.components['provider_type_button'].set_size(provider_half_width, get_input_height())
+                self.components['provider_type_button'].set_text(self._get_provider_type_label())
+
+            if 'test_connection_button' in self.components:
+                self.components['test_connection_button'].set_position(
+                    get_left_margin() + get_container_internal_padding() + provider_half_width + get_small_spacing(),
+                    provider_row_y - get_input_height())
+                self.components['test_connection_button'].set_size(
+                    provider_inner_width - provider_half_width - get_small_spacing(), get_input_height())
+
+            provider_row_y -= get_input_height() + get_small_spacing()
+
+            if 'base_url_input' in self.components:
+                self.components['base_url_input'].set_position(
+                    get_left_margin() + get_container_internal_padding(),
+                    provider_row_y - get_input_height())
+                self.components['base_url_input'].set_size(provider_input_width, get_input_height())
+
+            if 'provider_save_button' in self.components:
+                self.components['provider_save_button'].set_position(
+                    get_left_margin() + get_container_internal_padding() + provider_input_width + get_small_spacing(),
+                    provider_row_y - get_input_height())
+                self.components['provider_save_button'].set_size(get_toggle_button_width(), get_input_height())
+
+            provider_row_y -= get_input_height() + get_small_spacing()
+
+            if 'provider_key_input' in self.components:
+                self.components['provider_key_input'].set_position(
+                    get_left_margin() + get_container_internal_padding(),
+                    provider_row_y - get_input_height())
+                self.components['provider_key_input'].set_size(provider_input_width, get_input_height())
+                self.components['provider_key_input'].visible = (self.provider_type == PROVIDER_OPENAI_COMPAT)
+
+            if 'provider_status_label' in self.components:
+                self.components['provider_status_label'].set_position(
+                    get_left_margin() + get_container_internal_padding(),
+                    provider_row_y - get_small_spacing() - get_small_label_height())
+                self.components['provider_status_label'].set_size(provider_inner_width, get_small_label_height())
+                self.components['provider_status_label'].set_text(self._get_provider_status_text())
+                self.components['provider_status_label'].style.text_color = self._get_provider_status_color()
+
+            current_y = adjustCurrectY(current_y, provider_container_height, get_big_spacing())
 
         if 'api_key_section_title' in self.components:
             self.components['api_key_section_title'].set_position(get_left_margin(), current_y)
@@ -966,6 +1199,189 @@ class SettingsView(BaseView):
             self.components['api_key_status_label'].style.text_color = self._get_api_key_status_color()
             self._notify_ui_system_of_changes()
 
+    # --- LLM provider section (plan 3.4) ---
+
+    def _get_provider_type_label(self):
+        """Label for the provider switch button."""
+        if self.provider_type == 'openai_compat':
+            return "Provider: Local server"
+        return "Provider: OpenRouter"
+
+    def _get_provider_status_text(self):
+        """Status line for the provider section."""
+        if self.is_testing_provider:
+            return "Testing connection…"
+        if self.provider_status == 'saved':
+            return "✓ Provider settings saved"
+        if self.provider_status == 'ok':
+            return "✓ Connected: " + (self.provider_ok_endpoint or "")
+        if self.provider_status == 'error':
+            return "✗ " + (self.provider_error or "connection failed")
+        try:
+            from ....utils.storage import secure_storage
+            cfg = secure_storage.load_provider_config()
+            if cfg.get('type') == 'openai_compat':
+                return "Local server: " + (cfg.get('base_url') or "http://localhost:11434/v1")
+            return "Provider: OpenRouter (cloud)"
+        except Exception:
+            return "Provider: OpenRouter (cloud)"
+
+    def _get_provider_status_color(self):
+        """Color for the provider status line."""
+        if self.is_testing_provider:
+            return MUTED_TEXT_COLOR
+        if self.provider_status in ('saved', 'ok'):
+            return ENABLED_TEXT_COLOR
+        if self.provider_status == 'error':
+            return (0.827, 0.325, 0.325, 1.0)
+        return MUTED_TEXT_COLOR
+
+    def _update_provider_status_display(self):
+        """Refresh the provider status widget."""
+        if 'provider_status_label' in self.components:
+            self.components['provider_status_label'].set_text(self._get_provider_status_text())
+            self.components['provider_status_label'].style.text_color = self._get_provider_status_color()
+            self._notify_ui_system_of_changes()
+
+    def _reload_provider_section(self):
+        """Re-read saved provider state into the section's widgets."""
+        try:
+            from ....utils.storage import (secure_storage, PROVIDER_OPENAI_COMPAT,
+                                           LOCAL_DEFAULT_BASE_URL, OPENROUTER_BASE_URL)
+            cfg = secure_storage.load_provider_config()
+            self.provider_type = cfg.get('type', PROVIDER_OPENAI_COMPAT)
+            if 'provider_type_button' in self.components:
+                self.components['provider_type_button'].set_text(self._get_provider_type_label())
+            if 'base_url_input' in self.components:
+                url = cfg.get('base_url') or (
+                    LOCAL_DEFAULT_BASE_URL if self.provider_type == PROVIDER_OPENAI_COMPAT
+                    else OPENROUTER_BASE_URL)
+                self.components['base_url_input'].set_text(url)
+            if 'provider_key_input' in self.components:
+                key_widget = self.components['provider_key_input']
+                key = cfg.get('api_key') or ""
+                key_widget._actual_provider_key = key
+                key_widget._is_masked = bool(key)
+                key_widget.set_text("•" * min(len(key), 40) if key else "")
+                key_widget.visible = (self.provider_type == PROVIDER_OPENAI_COMPAT)
+        except Exception as e:
+            logger.debug(f"Provider section reload failed: {e}")
+
+    def _refresh_models_for_provider(self):
+        """Reset the model cache and prefetch models for the active provider."""
+        try:
+            from ....operators import model_selector as model_selector_ops
+            model_selector_ops._cached_models = []
+            model_selector_ops.fetch_models_background()
+        except Exception as e:
+            logger.debug(f"Model refresh after provider change failed: {e}")
+
+    def _handle_provider_type_toggle(self):
+        """Switch between the local model server and OpenRouter."""
+        try:
+            from ....utils.storage import (secure_storage, PROVIDER_OPENAI_COMPAT,
+                                           PROVIDER_OPENROUTER)
+            cfg = secure_storage.load_provider_config()
+            new_type = (PROVIDER_OPENROUTER if cfg.get('type') == PROVIDER_OPENAI_COMPAT
+                        else PROVIDER_OPENAI_COMPAT)
+            cfg['type'] = new_type
+            if secure_storage.save_provider_config(cfg):
+                self.provider_status = 'saved'
+                self.provider_error = None
+                self._reload_provider_section()
+                self._update_provider_status_display()
+                self._refresh_models_for_provider()
+            else:
+                self.provider_status = 'error'
+                self.provider_error = "Invalid provider settings"
+                self._update_provider_status_display()
+        except Exception as e:
+            logger.error(f"Provider toggle failed: {e}")
+            self.provider_status = 'error'
+            self.provider_error = str(e)
+            self._update_provider_status_display()
+
+    def _handle_save_provider_click(self):
+        """Persist base URL + optional key from the provider section."""
+        try:
+            from ....utils.storage import (secure_storage, normalize_provider_base_url,
+                                           PROVIDER_OPENAI_COMPAT)
+            cfg = secure_storage.load_provider_config()
+
+            if cfg.get('type') == PROVIDER_OPENAI_COMPAT:
+                url_widget = self.components.get('base_url_input')
+                raw_url = url_widget.get_text() if url_widget else ""
+                normalized = normalize_provider_base_url(raw_url)
+                if normalized is None:
+                    self.provider_status = 'error'
+                    self.provider_error = "Invalid base URL — e.g. http://localhost:11434/v1"
+                    self._update_provider_status_display()
+                    return
+                cfg['base_url'] = normalized
+
+            key_widget = self.components.get('provider_key_input')
+            if key_widget is not None:
+                if getattr(key_widget, '_is_masked', False):
+                    key = getattr(key_widget, '_actual_provider_key', '')
+                else:
+                    key = key_widget.get_text()
+                cfg['api_key'] = (key or "").strip() or None
+
+            if secure_storage.save_provider_config(cfg):
+                self.provider_status = 'saved'
+                self.provider_error = None
+                self._reload_provider_section()
+                self._update_provider_status_display()
+                self._refresh_models_for_provider()
+            else:
+                self.provider_status = 'error'
+                self.provider_error = "Could not save provider settings"
+                self._update_provider_status_display()
+        except Exception as e:
+            logger.error(f"Provider save failed: {e}")
+            self.provider_status = 'error'
+            self.provider_error = f"Save failed: {e}"
+            self._update_provider_status_display()
+
+    def _handle_test_provider_click(self):
+        """Probe the saved provider endpoint in a background thread."""
+        if self.is_testing_provider:
+            return
+        try:
+            from ....api.enhanced_openrouter_client import enhanced_openrouter_client
+
+            self.is_testing_provider = True
+            self.provider_status = None
+            self._update_provider_status_display()
+
+            def test_worker():
+                ok, err = enhanced_openrouter_client.validate_api_key()
+
+                def update_ui():
+                    self.is_testing_provider = False
+                    if ok:
+                        self.provider_status = 'ok'
+                        try:
+                            from ....utils.storage import secure_storage
+                            self.provider_ok_endpoint = (secure_storage.load_provider_config()
+                                                         .get('base_url'))
+                        except Exception:
+                            pass
+                    else:
+                        self.provider_status = 'error'
+                        self.provider_error = err or "server unreachable"
+                    self._update_provider_status_display()
+                    return None
+
+                bpy.app.timers.register(update_ui, first_interval=0.1)
+
+            threading.Thread(target=test_worker, daemon=True).start()
+        except Exception as e:
+            logger.error(f"Provider test failed to start: {e}")
+            self.is_testing_provider = False
+            self.provider_status = 'error'
+            self.provider_error = str(e)
+            self._update_provider_status_display()
 
     def _notify_ui_system_of_changes(self):
         """Notify the UI system that components have changed."""

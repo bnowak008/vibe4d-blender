@@ -260,6 +260,34 @@ class AuthView(BaseView):
 
         components['api_key_help'] = api_key_help
 
+        # Local model server onboarding link (plan 3.6)
+        local_server_text = "Or use a local model server (Ollama, LM Studio) →"
+        local_server_link = Label(local_server_text,
+                                  layout_params['center_x'] - layout_params['local_link_width'] // 2,
+                                  positions['local_link_y'],
+                                  layout_params['local_link_width'],
+                                  layout_params['license_text_height'])
+        local_server_link.style = get_themed_style("label")
+        local_server_link.style.text_align = "center"
+
+        local_server_link.add_highlight_style('local_link_hover',
+                                              text_color=get_theme_color('text_selected'))
+        local_server_link.add_highlight_style('local_link_normal',
+                                              text_color=get_theme_color('text_muted'))
+
+        local_server_link.add_text_segment(
+            start_index=0,
+            end_index=len(local_server_text),
+            style_name='local_link_normal',
+            hover_style_name='local_link_hover',
+            clickable=True,
+            hoverable=True,
+            on_click=lambda segment: self._handle_use_local_server(),
+            data={'action': 'use_local_server'}
+        )
+
+        components['local_server_link'] = local_server_link
+
         self.components = components
         self.layouts = layouts
 
@@ -327,6 +355,13 @@ class AuthView(BaseView):
                                                positions['license_y'])
             api_key_help.set_size(layout_params['combined_license_width'],
                                            layout_params['license_text_height'])
+
+        if 'local_server_link' in self.components:
+            local_server_link = self.components['local_server_link']
+            local_server_link.set_position(layout_params['center_x'] - layout_params['local_link_width'] // 2,
+                                           positions['local_link_y'])
+            local_server_link.set_size(layout_params['local_link_width'],
+                                       layout_params['license_text_height'])
 
     def get_focused_component(self):
         """Get the component that should be focused by default."""
@@ -469,6 +504,7 @@ class AuthView(BaseView):
             'button_size': get_auth_button_size(),
             'license_text_height': get_auth_license_text_height(),
             'combined_license_width': get_auth_combined_license_width(),
+            'local_link_width': int(340 * CoordinateSystem.get_ui_scale()),
             'gap_large': get_auth_gap_large(),
             'gap_medium': get_auth_gap_medium(),
             'gap_small': get_auth_gap_small(),
@@ -483,8 +519,8 @@ class AuthView(BaseView):
         total_height = (layout_params['logo_height'] +
                         layout_params['welcome_height'] +
                         layout_params['input_height'] +
-                        layout_params['license_text_height'] +
-                        3 * uniform_gap)
+                        layout_params['license_text_height'] * 2 +
+                        4 * uniform_gap)
 
         start_y = layout_params['center_y'] + (total_height // 2)
 
@@ -495,6 +531,11 @@ class AuthView(BaseView):
 
         input_visual_bottom = positions['input_y'] - layout_params['input_height'] + input_internal_padding
         positions['license_y'] = input_visual_bottom - uniform_gap
+
+        # Local model server onboarding link (plan 3.6)
+        positions['local_link_y'] = (positions['license_y'] -
+                                     layout_params['license_text_height'] -
+                                     (uniform_gap // 2))
 
         positions['status_y'] = positions['input_y'] - layout_params['input_height'] - (uniform_gap // 2)
         positions['error_y'] = positions['input_y'] - layout_params['input_height'] - (uniform_gap // 2)
@@ -508,6 +549,35 @@ class AuthView(BaseView):
 
         if self.callbacks.get('on_get_api_key'):
             self.callbacks['on_get_api_key']()
+
+    def _handle_use_local_server(self):
+        """Onboarding shortcut (plan 3.6): switch to the local model server.
+
+        Saves an openai_compat provider config (default Ollama URL, no key)
+        and re-runs startup view selection — which lands on the main view if
+        the server answers, or the no-connection view with local hints if not.
+        """
+        try:
+            from ....utils.storage import secure_storage, PROVIDER_OPENAI_COMPAT
+            cfg = secure_storage.load_provider_config()
+            cfg['type'] = PROVIDER_OPENAI_COMPAT
+            if not secure_storage.save_provider_config(cfg):
+                logger.error("Local server onboarding: failed to save provider config")
+                self._show_error(True)
+                return
+            logger.info("Local server onboarding: provider set to openai_compat")
+
+            def update_ui():
+                try:
+                    from ..ui_factory import improved_ui_factory
+                    improved_ui_factory.switch_to_appropriate_view_on_startup()
+                except Exception as e:
+                    logger.error(f"Local server onboarding view switch failed: {e}")
+                return None
+
+            bpy.app.timers.register(update_ui, first_interval=0.05)
+        except Exception as e:
+            logger.error(f"Local server onboarding failed: {e}")
 
     def _handle_auth_submit(self):
         """Handle auth submit button click - validate API key."""
