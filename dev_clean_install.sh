@@ -1,12 +1,13 @@
 #!/bin/bash
 # Development script to clean config and reinstall Kiln addon
-# Usage: ./dev_clean_install.sh [--reinstall] [--blender-version VERSION]
+# Usage: ./dev_clean_install.sh [--reinstall] [--keep-config] [--blender-version VERSION]
 
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG_DIR="$HOME/.config/blender/kiln"
 REINSTALL=false
+KEEP_CONFIG=false
 BLENDER_VERSION=""
 
 # Parse arguments
@@ -14,6 +15,10 @@ while [[ $# -gt 0 ]]; do
     case $1 in
         --reinstall)
             REINSTALL=true
+            shift
+            ;;
+        --keep-config)
+            KEEP_CONFIG=true
             shift
             ;;
         --blender-version)
@@ -25,6 +30,8 @@ while [[ $# -gt 0 ]]; do
             echo ""
             echo "Options:"
             echo "  --reinstall          Also reinstall the addon in Blender"
+            echo "  --keep-config        Do NOT wipe the config dir (it now holds"
+            echo "                       chat_history.json + provider.json — Phase 4)"
             echo "  --blender-version    Specific Blender version (e.g., 4.5)"
             echo "                       If not specified, uses latest found"
             exit 0
@@ -37,8 +44,13 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-echo "🧹 Cleaning Kiln config directory..."
-if [ -d "$CONFIG_DIR" ]; then
+# NOTE (Phase 4): this dir is the canonical data store — chat_history.json,
+# provider.json (model URLs / OpenRouter key), settings.json. Wiping it now
+# wipes the user's chat history. Use --keep-config to preserve it.
+if [ "$KEEP_CONFIG" = true ]; then
+    echo "⏭️  Keeping Kiln config directory (--keep-config): $CONFIG_DIR"
+elif [ -d "$CONFIG_DIR" ]; then
+    echo "🧹 Cleaning Kiln config directory (WARNING: deletes chat history + provider config)..."
     rm -rf "$CONFIG_DIR"
     echo "   ✅ Removed: $CONFIG_DIR"
 else
