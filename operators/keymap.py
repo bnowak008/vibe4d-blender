@@ -51,7 +51,7 @@ class KeymapManager :
             # Additional accessibility shortcuts
             # Ctrl+Shift+N: New chat
             kmi_new_chat = km.keymap_items.new(
-                "vibe4d.new_chat",
+                "vibe4d.start_new_chat",
                 type='N',
                 value='PRESS',
                 ctrl=True,

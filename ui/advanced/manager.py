@@ -28,6 +28,7 @@ from .component_lifecycle import component_lifecycle_manager
 from .gpu_resource_manager import gpu_resource_manager
 from ...utils.logger import logger
 
+
 if TYPE_CHECKING:
     pass
 
@@ -165,6 +166,7 @@ class UIManager:
         self._content_after_tool_call = False
         self._last_sent_prompt = None
         self._thinking_content_shown = False
+        self._pending_thinking_content = ""
         
         self._api_error_retry_count = 0
         self._api_error_last_prompt = None
@@ -425,6 +427,7 @@ class UIManager:
             self._api_throttle_timer_pending = False
             self._pending_response = None
             self._thinking_content_shown = False
+            self._pending_thinking_content = ""
             self.factory._set_send_button_mode(False)
 
             view = self.factory.views.get(self.factory.current_view)
@@ -719,14 +722,12 @@ class UIManager:
             
             # Check for thinking content (for models like Claude that support extended thinking)
             thinking_content = getattr(response, 'thinking_content', None)
-            if thinking_content and not hasattr(self, '_thinking_content_shown'):
-                # Display thinking content in a collapsed/dimmed format
-                thinking_display = f"💭 **Thinking**: {thinking_content[:200]}..." if len(thinking_content) > 200 else f"💭 **Thinking**: {thinking_content}"
-                thinking_component = self.factory.add_markdown_message_to_scrollview(
-                    self.components, thinking_display, is_ai_response=True
-                )
+            if thinking_content and not self._thinking_content_shown:
+                # Store thinking content to prepend to the main response
+                thinking_display = f"💭 *{thinking_content[:150]}...*\n\n" if len(thinking_content) > 150 else f"💭 *{thinking_content}*\n\n"
+                self._pending_thinking_content = thinking_display
                 self._thinking_content_shown = True
-                logger.debug(f"Displayed thinking content: {thinking_display[:50]}...")
+                logger.debug(f"Stored thinking content to prepend: {thinking_display[:50]}...")
             
             if has_content_attr and content_value:
                 full_content = content_value
@@ -759,15 +760,18 @@ class UIManager:
                     
                     if self._current_component_start_index > 0:
                         component_content = component_content.lstrip()
+                    
+                    # Prepend thinking content if available
+                    display_content = self._pending_thinking_content + component_content if self._pending_thinking_content else component_content
 
                     logger.info(
-                        f"Updating component: '{component_content[:80]}...' (len={len(component_content)})")
+                        f"Updating component: '{display_content[:80]}...' (len={len(display_content)})")
 
                     if hasattr(self._current_ai_component, 'set_markdown'):
-                        self._current_ai_component.set_markdown(component_content)
+                        self._current_ai_component.set_markdown(display_content)
                         logger.info("set_markdown called successfully")
                     else:
-                        self._current_ai_component.set_message(component_content)
+                        self._current_ai_component.set_message(display_content)
                         logger.info("set_message called successfully")
 
                     self._last_content_length = content_len
@@ -775,11 +779,13 @@ class UIManager:
 
                 elif not self._current_ai_component and full_content.strip():
                     self._current_component_start_index = 0
+                    # Prepend thinking content if available
+                    display_content = self._pending_thinking_content + full_content.strip() if self._pending_thinking_content else full_content.strip()
                     self._current_ai_component = self.factory.add_markdown_message_to_scrollview(
-                        self.components, full_content.strip(), is_ai_response=True
+                        self.components, display_content, is_ai_response=True
                     )
                     self._last_content_length = content_len
-                    logger.info(f"Created initial AI message component: '{full_content[:50]}...' (len={content_len})")
+                    logger.info(f"Created initial AI message component: '{display_content[:50]}...' (len={content_len})")
                 else:
                     logger.info(f"No update: has_component={self._current_ai_component is not None}, len={content_len}, last={self._last_content_length}")
 
@@ -2798,22 +2804,11 @@ class UIManager:
                     return f"🔄 **Processing**..."
             elif status == "completed":
                 return "✓ Completed" if success else "❌ Failed"
-                
+            else:
+                return "[Processing]" if status == "started" else "[Done]" if success else "[Failed]"
         except Exception as e:
             logger.error(f"Error in _get_tool_status_block: {e}")
             return "[Processing]" if status == "started" else "[Done]"
-                    else:
-                        return "[Render failed]"
-                elif "image" in tool_name.lower():
-                    return "[Image analyzed]" if success else "[Image analysis failed]"
-                else:
-                    return f"[Tool completed]" if success else f"[Tool failed]"
-
-            return None
-
-        except Exception as e:
-            logger.error(f"Error generating tool status block: {str(e)}")
-            return None
 
     def _update_tool_component(self, call_id: str, new_content: str):
         """Update an existing tool component with new content for smooth transitions."""

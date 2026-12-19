@@ -56,6 +56,7 @@ class SecureStorage:
         """
         for attempt in range(max_retries):
             try:
+                file_path.parent.mkdir(parents=True, exist_ok=True)
 
                 temp_file = None
                 with tempfile.NamedTemporaryFile(

@@ -202,6 +202,18 @@ def register_properties():
         default="{}"
     )
 
+    Scene.vibe4d_ui_state_chat_id = StringProperty(
+        name="UI State Chat ID",
+        description="Saved chat ID for UI state recovery after restart",
+        default=""
+    )
+
+    Scene.vibe4d_ui_state_view = StringProperty(
+        name="UI State View",
+        description="Saved view state for UI recovery after restart",
+        default="main"
+    )
+
     WindowManager.vibe4d_authenticated = BoolProperty(
         name="Authenticated",
         description="Whether user is authenticated",
@@ -333,6 +345,7 @@ def unregister_properties():
         'vibe4d_custom_instruction',
         'vibe4d_ui_active', 'vibe4d_ui_viewport_config', 'vibe4d_ui_current_view',
         'vibe4d_ui_conversation_state', 'vibe4d_ui_layout_version', 'vibe4d_ui_area_markers',
+        'vibe4d_ui_state_chat_id', 'vibe4d_ui_state_view',
         'vibe4d_generation_progress', 'vibe4d_generation_stage'
     ]
 

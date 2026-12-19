@@ -20,6 +20,7 @@ from .navigator import Navigator
 from .scrollview import ScrollView
 from .send_button import SendButton
 from .text_input import TextInput
+from .thinking_indicator import ThinkingIndicator
 from .toggle_button import ToggleButton
 
 __all__ = [
@@ -45,5 +46,6 @@ __all__ = [
     'Navigator',
     'ScrollView',
     'MarkdownMessageComponent',
+    'ThinkingIndicator',
     'ToggleButton'
 ]

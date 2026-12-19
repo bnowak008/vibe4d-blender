@@ -116,9 +116,40 @@ class VIBE4D_OT_start_new_chat(Operator):
             return {'CANCELLED'}
 
 
+class VIBE4D_OT_stop_generation(Operator):
+    bl_idname = "vibe4d.stop_generation"
+    bl_label = "Stop Generation"
+    bl_description = "Stop the current AI generation"
+    bl_options = {'REGISTER'}
+
+    def execute(self, context):
+        try:
+            from ..ui.advanced.manager import ui_manager
+            
+            if not ui_manager or not ui_manager._is_generating:
+                self.report({'INFO'}, "No generation in progress")
+                return {'FINISHED'}
+            
+            if hasattr(ui_manager, 'factory') and ui_manager.factory:
+                ui_manager.factory._handle_stop_generation()
+                self.report({'INFO'}, "Generation stopped")
+                logger.info("Generation stopped via keyboard shortcut")
+            else:
+                self.report({'WARNING'}, "UI not initialized")
+                return {'CANCELLED'}
+
+            return {'FINISHED'}
+
+        except Exception as e:
+            logger.error(f"Failed to stop generation: {str(e)}")
+            self.report({'ERROR'}, f"Failed to stop generation: {str(e)}")
+            return {'CANCELLED'}
+
+
 classes = [
     VIBE4D_OT_clear_chat_messages,
     VIBE4D_OT_clear_mode_chat_messages,
     VIBE4D_OT_clear_current_chat_session,
     VIBE4D_OT_start_new_chat,
+    VIBE4D_OT_stop_generation,
 ]

@@ -31,7 +31,7 @@ from .streaming_parser import (
 )
 
 from .enhanced_openrouter_client import (
-    EnhancedOpenRouterClient, enhanced_openrouter_client
+    EnhancedOpenRouterClient, enhanced_openrouter_client, StreamingResponse
 )
 
 # Backward compatibility aliases
@@ -52,7 +52,7 @@ __all__ = [
     'OptimizedHTTPClient', 'ConnectionPool', 'RequestCache', 'RetryManager',
     'optimized_http_client', 'SSEStreamingParser', 'ChunkProcessor',
     'StreamingJSONParser', 'optimized_sse_parser', 'optimized_streaming_client',
-    'EnhancedOpenRouterClient', 'enhanced_openrouter_client',
+    'EnhancedOpenRouterClient', 'enhanced_openrouter_client', 'StreamingResponse',
     # Backward compatibility
     'OpenRouterClient', 'openrouter_client'
 ]

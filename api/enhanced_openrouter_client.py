@@ -18,7 +18,44 @@ from urllib.error import HTTPError, URLError
 from .optimized_client import optimized_http_client
 from .streaming_parser import optimized_streaming_client, SSEStreamingParser
 from ..utils.logger import logger
-from .websocket_client import StreamingResponse
+from ..utils.error_recovery import error_recovery, ErrorSeverity, ErrorCategory
+
+
+class StreamingResponse:
+    """Container for streaming response data."""
+
+    def __init__(self):
+        self.output_content = ""
+        self.final_code = ""
+        self.status_messages = []
+        self.progress = 0
+        self.stage = ""
+        self.success = False
+        self.error = None
+        self.message_id = None
+        self.request_id = None
+        self.usage_info = {}
+        self.is_complete = False
+        self.tool_calls = []
+        self.assistant_message_added = False
+        self.current_tool_call = None
+        self.tool_call_started = False
+        self.tool_call_completed = False
+        self.tool_events = []
+        self.web_search_events = []
+        self.current_tool_name = None
+        self.current_tool_status = None
+        self.current_tool_success = False
+        self.current_search_query = None
+        self.current_search_status = None
+        self.current_search_success = False
+        self.current_search_result_count = 0
+        self.current_tool_call_id = None
+        self.current_tool_arguments = None
+        self.error_code = None
+        self.error_retryable = False
+        self.error_suggestions = []
+        self.thinking_content = ""  # Added for thinking/reasoning content
 
 
 class EnhancedOpenRouterClient:
@@ -261,6 +298,18 @@ class EnhancedOpenRouterClient:
                 self.response.error = error_msg
                 self._update_metrics('requests_failed', 1)
                 
+                # Report error to recovery system
+                error_recovery.handle_error(
+                    Exception(error_msg),
+                    context={
+                        'component': 'openrouter_client',
+                        'operation': 'api_request',
+                        'request_data': request_data
+                    },
+                    severity=ErrorSeverity.HIGH,
+                    category=ErrorCategory.API
+                )
+                
                 if self.on_error_callback:
                     self.on_error_callback(error_msg)
                 return
@@ -282,6 +331,18 @@ class EnhancedOpenRouterClient:
             self.response.error = error_msg
             self._update_metrics('requests_failed', 1)
             
+            # Report error to recovery system
+            error_recovery.handle_error(
+                e,
+                context={
+                    'component': 'openrouter_client',
+                    'operation': 'http_request',
+                    'error_message': error_msg
+                },
+                severity=ErrorSeverity.HIGH,
+                category=ErrorCategory.API
+            )
+            
             if self.on_error_callback:
                 self.on_error_callback(error_msg)
                 
@@ -291,6 +352,18 @@ class EnhancedOpenRouterClient:
             self.response.success = False
             self.response.error = error_msg
             self._update_metrics('requests_failed', 1)
+            
+            # Report error to recovery system
+            error_recovery.handle_error(
+                e,
+                context={
+                    'component': 'openrouter_client',
+                    'operation': 'network_request',
+                    'error_message': error_msg
+                },
+                severity=ErrorSeverity.HIGH,
+                category=ErrorCategory.NETWORK
+            )
             
             if self.on_error_callback:
                 self.on_error_callback(error_msg)
@@ -303,6 +376,19 @@ class EnhancedOpenRouterClient:
             self.response.success = False
             self.response.error = error_msg
             self._update_metrics('requests_failed', 1)
+            
+            # Report error to recovery system
+            error_recovery.handle_error(
+                e,
+                context={
+                    'component': 'openrouter_client',
+                    'operation': 'request',
+                    'error_message': error_msg,
+                    'traceback': tb
+                },
+                severity=ErrorSeverity.CRITICAL,
+                category=ErrorCategory.SYSTEM
+            )
             
             if self.on_error_callback:
                 self.on_error_callback(error_msg)
@@ -597,6 +683,19 @@ class EnhancedOpenRouterClient:
                     "result": f"Tool call execution failed: {str(e)}"
                 }
                 ui_status_message = f"Tool call execution failed: {str(e)}"
+                
+                # Report tool execution error to recovery system
+                error_recovery.handle_error(
+                    e,
+                    context={
+                        'component': 'tool_execution',
+                        'operation': tool_name,
+                        'arguments': arguments,
+                        'tool_call_id': call_id
+                    },
+                    severity=ErrorSeverity.HIGH,
+                    category=ErrorCategory.TOOL_EXECUTION
+                )
             else:
                 self.response.tool_call_completed = True
             

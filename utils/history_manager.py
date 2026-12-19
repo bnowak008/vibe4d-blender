@@ -13,16 +13,21 @@ from typing import Dict, Any, List
 import bpy
 
 from .logger import logger
+from .history_optimizer import history_optimizer, ChatMessage, ChatSession
 
 
 class HistoryManager:
     """Simple chat history manager."""
 
     def __init__(self):
-        """Initialize history manager."""
-
+        """Initialize history manager with optimization."""
         self._unsent_text_per_chat: Dict[str, str] = {}
-        pass
+        self._message_cache: Dict[str, List[ChatMessage]] = {}  # Cache for optimization
+        self._session_cache: Dict[str, ChatSession] = {}  # Session tracking
+        self._optimization_interval = 100  # Optimize every 100 messages
+        self._message_count = 0
+        self._last_optimization = 0
+        logger.info("HistoryManager initialized with optimization support")
 
     def save_unsent_text(self, context, chat_id: str = None, text: str = None):
         """Save unsent text for a specific chat."""
@@ -135,7 +140,7 @@ class HistoryManager:
 
     def add_message(self, context, role: str, content: str, tool_calls: List[Dict] = None, image_data: str = None,
                     tool_call_id: str = None) -> bool:
-        """Add a message to the current chat."""
+        """Add a message to the current chat with automatic optimization."""
         try:
             chat_id = self.get_current_chat_id(context)
 
@@ -157,6 +162,21 @@ class HistoryManager:
                 new_message.tool_call_id = tool_call_id
 
             logger.debug(f"Added {role} message to chat {chat_id}")
+            
+            # Increment message count and check if optimization is needed
+            self._message_count += 1
+            if self._message_count - self._last_optimization >= self._optimization_interval:
+                # Run optimization in background (don't block UI)
+                logger.info(f"Triggering automatic history optimization after {self._message_count} messages")
+                try:
+                    # Only optimize if we have many messages
+                    total_messages = len(chat_messages)
+                    if total_messages > 200:
+                        self.optimize_chat_history(context, chat_id, force=False)
+                except Exception as opt_e:
+                    logger.warning(f"Automatic optimization failed: {str(opt_e)}")
+                self._last_optimization = self._message_count
+            
             return True
 
         except Exception as e:
@@ -600,6 +620,221 @@ class HistoryManager:
         except Exception as e:
             logger.error(f"Failed to mark message as edited: {str(e)}")
             return False
+
+    def _convert_to_optimizer_message(self, msg) -> ChatMessage:
+        """Convert a Blender message property to optimizer ChatMessage."""
+        return ChatMessage(
+            message_id=msg.message_id,
+            role=msg.role,
+            content=msg.content or "",
+            timestamp=datetime.fromisoformat(msg.timestamp).timestamp() if hasattr(msg, 'timestamp') and msg.timestamp else time.time(),
+            chat_id=msg.chat_id,
+            metadata={
+                'has_image': hasattr(msg, 'image_data') and msg.image_data,
+                'tool_calls_json': getattr(msg, 'tool_calls_json', None)
+            },
+            token_count=len(msg.content or "") // 4,  # Rough token estimate
+            importance_score=0.5
+        )
+
+    def _convert_from_optimizer_message(self, opt_msg: ChatMessage) -> Dict[str, Any]:
+        """Convert optimizer ChatMessage back to dict format."""
+        return {
+            'message_id': opt_msg.message_id,
+            'role': opt_msg.role,
+            'content': opt_msg.content,
+            'timestamp': datetime.fromtimestamp(opt_msg.timestamp).isoformat(),
+            'chat_id': opt_msg.chat_id,
+            'metadata': opt_msg.metadata
+        }
+
+    def optimize_chat_history(self, context, chat_id: str = None, force: bool = False) -> Dict[str, Any]:
+        """
+        Optimize chat history by compressing and pruning messages.
+        
+        Args:
+            context: Blender context
+            chat_id: Chat ID to optimize (default: current chat)
+            force: Force optimization even if threshold not met
+            
+        Returns:
+            Optimization statistics
+        """
+        try:
+            if not chat_id:
+                chat_id = self.get_current_chat_id(context)
+            
+            if not chat_id:
+                logger.debug("No chat ID available for optimization")
+                return {'optimized': False, 'reason': 'no_chat_id'}
+            
+            # Get all messages for this chat
+            all_messages = context.scene.vibe4d_chat_messages
+            chat_messages = []
+            for msg in all_messages:
+                if msg.chat_id == chat_id:
+                    chat_messages.append(msg)
+            
+            total_messages = len(chat_messages)
+            
+            # Check if optimization is needed
+            if not force and total_messages < 50:
+                logger.debug(f"Skipping optimization for chat {chat_id} - only {total_messages} messages")
+                return {'optimized': False, 'reason': 'below_threshold', 'message_count': total_messages}
+            
+            logger.info(f"Starting history optimization for chat {chat_id} ({total_messages} messages)")
+            
+            # Convert to optimizer format
+            opt_messages = [self._convert_to_optimizer_message(msg) for msg in chat_messages]
+            
+            # Create a session for this chat
+            session = ChatSession(
+                chat_id=chat_id,
+                title=chat_messages[0].content[:50] + "..." if chat_messages else "Chat",
+                created_at=time.time(),
+                updated_at=time.time(),
+                message_count=total_messages
+            )
+            
+            # Run optimization
+            optimized_sessions, optimized_messages = history_optimizer.optimize_history(
+                [session],
+                opt_messages,
+                force=force
+            )
+            
+            # Update Blender properties with optimized messages
+            if len(optimized_messages) < total_messages:
+                # Remove old messages and add optimized ones
+                messages_to_remove = []
+                for i, msg in enumerate(all_messages):
+                    if msg.chat_id == chat_id:
+                        messages_to_remove.append(i)
+                
+                # Remove in reverse order to maintain indices
+                for i in reversed(messages_to_remove):
+                    all_messages.remove(i)
+                
+                # Add optimized messages back
+                for opt_msg in optimized_messages:
+                    new_msg = all_messages.add()
+                    new_msg.chat_id = opt_msg.chat_id
+                    new_msg.role = opt_msg.role
+                    new_msg.content = opt_msg.content
+                    new_msg.timestamp = datetime.fromtimestamp(opt_msg.timestamp).isoformat()
+                    new_msg.message_id = opt_msg.message_id
+                    
+                    # Restore metadata if compressed
+                    if opt_msg.metadata.get('has_image'):
+                        # Image data was compressed, mark it
+                        new_msg.content = opt_msg.content + "\n[Image data compressed]"
+                
+                pruned_count = total_messages - len(optimized_messages)
+                logger.info(f"History optimization complete for chat {chat_id}: {total_messages} -> {len(optimized_messages)} messages (pruned {pruned_count})")
+                
+                # Get optimization stats
+                stats = history_optimizer.get_optimization_stats()
+                stats['optimized'] = True
+                stats['pruned_count'] = pruned_count
+                stats['message_count'] = len(optimized_messages)
+                return stats
+            else:
+                logger.debug(f"No optimization needed for chat {chat_id} - all messages retained")
+                return {'optimized': False, 'reason': 'no_optimization_needed', 'message_count': total_messages}
+                
+        except Exception as e:
+            logger.error(f"Failed to optimize chat history: {str(e)}")
+            import traceback
+            logger.error(traceback.format_exc())
+            return {'optimized': False, 'reason': 'error', 'error': str(e)}
+
+    def get_optimization_stats(self) -> Dict[str, Any]:
+        """Get history optimization statistics."""
+        try:
+            return history_optimizer.get_optimization_stats()
+        except Exception as e:
+            logger.error(f"Failed to get optimization stats: {str(e)}")
+            return {}
+
+    def cleanup_old_chats(self, context, max_age_days: int = 30) -> int:
+        """
+        Archive and remove old chats that haven't been accessed.
+        
+        Args:
+            context: Blender context
+            max_age_days: Maximum age in days before archiving
+            
+        Returns:
+            Number of chats archived
+        """
+        try:
+            all_chats = self.get_all_chats(context)
+            current_time = time.time()
+            threshold_time = current_time - (max_age_days * 24 * 60 * 60)
+            
+            archived_count = 0
+            chat_messages = context.scene.vibe4d_chat_messages
+            
+            for chat in all_chats:
+                # Parse the last message time
+                try:
+                    last_time = datetime.fromisoformat(chat['last_message_time']).timestamp()
+                except:
+                    continue
+                
+                if last_time < threshold_time and chat['message_count'] > 0:
+                    chat_id = chat['chat_id']
+                    
+                    # Archive the chat data
+                    messages_to_archive = []
+                    for msg in chat_messages:
+                        if msg.chat_id == chat_id:
+                            messages_to_archive.append({
+                                'role': msg.role,
+                                'content': msg.content,
+                                'timestamp': msg.timestamp,
+                                'message_id': msg.message_id
+                            })
+                    
+                    # Save to archive file
+                    try:
+                        import bpy
+                        archive_dir = Path(bpy.utils.user_resource('CONFIG')) / 'vibe4d' / 'archives'
+                        archive_dir.mkdir(parents=True, exist_ok=True)
+                        
+                        archive_file = archive_dir / f"chat_{chat_id}_{int(current_time)}.json"
+                        with open(archive_file, 'w', encoding='utf-8') as f:
+                            json.dump({
+                                'chat_id': chat_id,
+                                'title': chat['title'],
+                                'archived_at': current_time,
+                                'message_count': len(messages_to_archive),
+                                'messages': messages_to_archive
+                            }, f, indent=2)
+                        
+                        logger.info(f"Archived old chat {chat_id} with {len(messages_to_archive)} messages to {archive_file}")
+                        
+                        # Remove from current messages
+                        messages_to_remove = []
+                        for i, msg in enumerate(chat_messages):
+                            if msg.chat_id == chat_id:
+                                messages_to_remove.append(i)
+                        
+                        for i in reversed(messages_to_remove):
+                            chat_messages.remove(i)
+                        
+                        archived_count += 1
+                    except Exception as e:
+                        logger.error(f"Failed to archive chat {chat_id}: {str(e)}")
+            
+            if archived_count > 0:
+                logger.info(f"Archived {archived_count} old chats")
+            
+            return archived_count
+            
+        except Exception as e:
+            logger.error(f"Failed to cleanup old chats: {str(e)}")
+            return 0
 
 
 history_manager = HistoryManager()

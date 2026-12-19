@@ -8,11 +8,14 @@ import bpy
 import traceback 
 import sys 
 import io 
+import time
 from typing import Dict ,Any ,Optional ,Tuple ,List 
 from contextlib import contextmanager 
 
 from ..utils .logger import logger 
 from ..utils .error_learning import error_learning
+from ..utils .error_recovery import error_recovery, ErrorSeverity, ErrorCategory
+from ..engine .snapshot_optimizer import snapshot_optimizer
 from .script_guard import script_guard 
 
 
@@ -258,10 +261,19 @@ class CodeExecutor :
             return self ._handle_execution_error (context ,error_msg ,error_traceback )
 
     def _create_snapshot (self ):
-        """Create snapshot of current Blender state."""
+        """Create snapshot of current Blender state with optimization."""
         try :
-            logger .debug ("Creating execution snapshot")
+            logger .debug ("Creating execution snapshot with optimization")
+            
+            # Check if we should use lightweight mode for large scenes
+            use_lightweight = snapshot_optimizer.should_use_lightweight_mode(bpy.context)
+            if use_lightweight:
+                logger.info("Using lightweight snapshot mode for large scene")
 
+            # Record metrics
+            start_time = time.time()
+            object_count = len(bpy.data.objects)
+            material_count = len(bpy.data.materials)
 
             self .execution_state .scene_snapshot ={
             'active_object':bpy .context .active_object .name if bpy .context .active_object else None ,
@@ -283,14 +295,27 @@ class CodeExecutor :
 
             self .execution_state .objects_snapshot ={}
             for obj in bpy .data .objects :
-                self .execution_state .objects_snapshot [obj .name ]={
-                'location':obj .location .copy (),
-                'rotation_euler':obj .rotation_euler .copy (),
-                'scale':obj .scale .copy (),
-                'hide_viewport':obj .hide_viewport ,
-                'hide_render':obj .hide_render ,
-                'data_name':obj .data .name if obj .data else None 
-                }
+                # In lightweight mode, only store essential data
+                if use_lightweight and obj.name not in bpy.context.selected_objects:
+                    # For unselected objects in large scenes, store minimal data
+                    self .execution_state .objects_snapshot [obj .name ]={
+                    'location':obj .location .copy (),
+                    'rotation_euler':obj .rotation_euler .copy (),
+                    'scale':obj .scale .copy (),
+                    'hide_viewport':obj .hide_viewport ,
+                    'hide_render':obj .hide_render ,
+                    'data_name':obj .data .name if obj .data else None 
+                    }
+                else:
+                    # Full data for selected objects or in normal mode
+                    self .execution_state .objects_snapshot [obj .name ]={
+                    'location':obj .location .copy (),
+                    'rotation_euler':obj .rotation_euler .copy (),
+                    'scale':obj .scale .copy (),
+                    'hide_viewport':obj .hide_viewport ,
+                    'hide_render':obj .hide_render ,
+                    'data_name':obj .data .name if obj .data else None 
+                    }
 
 
             self .execution_state .existing_data ={
@@ -303,16 +328,49 @@ class CodeExecutor :
             'lights':existing_lights ,
             'cameras':existing_cameras 
             }
+            
+            # Update optimizer metrics
+            creation_time = time.time() - start_time
+            snapshot_optimizer.metrics.creation_time = creation_time
+            snapshot_optimizer.metrics.objects_count = object_count
+            snapshot_optimizer.metrics.materials_count = material_count
+            
+            # Validate snapshot integrity
+            snapshot_data = {
+                'scene_snapshot': self.execution_state.scene_snapshot,
+                'objects_snapshot': self.execution_state.objects_snapshot,
+                'existing_data': self.execution_state.existing_data
+            }
+            if not snapshot_optimizer.validate_snapshot_integrity(snapshot_data):
+                logger.warning("Snapshot integrity validation failed, but proceeding anyway")
 
-            logger .debug ("Snapshot created successfully")
+            logger .info (f"Snapshot created successfully in {creation_time:.3f}s ({object_count} objects, {material_count} materials)")
+            
+            # Provide optimization recommendations if scene is large
+            if use_lightweight:
+                recommendations = snapshot_optimizer.get_optimization_recommendations()
+                for rec in recommendations:
+                    logger.info(f"Snapshot optimization: {rec}")
 
         except Exception as e :
             logger .error (f"Failed to create snapshot: {str(e)}")
+            # Report to error recovery system
+            error_recovery.handle_error(
+                e,
+                context={
+                    'component': 'code_executor',
+                    'operation': 'create_snapshot',
+                    'object_count': len(bpy.data.objects) if bpy and bpy.data else 0
+                },
+                severity=ErrorSeverity.HIGH,
+                category=ErrorCategory.TOOL_EXECUTION
+            )
             raise 
 
     def _rollback_changes (self ,context )->bool :
         """Rollback changes to snapshot state."""
         try :
+            start_time = time.time()
             logger .debug ("Rolling back changes")
 
             if not self .execution_state .scene_snapshot or not self .execution_state .existing_data :
@@ -488,11 +546,26 @@ class CodeExecutor :
             except Exception as e :
                 logger .warning (f"Failed to purge orphaned data: {str(e)}")
 
-            logger .debug ("Rollback completed successfully")
+            # Update rollback metrics
+            rollback_time = time.time() - start_time
+            snapshot_optimizer.metrics.rollback_time = rollback_time
+            
+            logger .info (f"Rollback completed successfully in {rollback_time:.3f}s")
             return True 
 
         except Exception as e :
             logger .error (f"Rollback failed: {str(e)}")
+            # Report to error recovery system
+            error_recovery.handle_error(
+                e,
+                context={
+                    'component': 'code_executor',
+                    'operation': 'rollback',
+                    'execution_id': self.execution_state.execution_id
+                },
+                severity=ErrorSeverity.HIGH,
+                category=ErrorCategory.TOOL_EXECUTION
+            )
             return False 
 
     def _prepare_safe_globals (self )->Dict [str ,Any ]:

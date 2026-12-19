@@ -2241,6 +2241,11 @@ class MarkdownMessageComponent(UIComponent):
                 self._selection_active = True
                 logger.info(f"Started text selection at position {self._selection_start_pos}")
                 return True
+            elif event.data.get('button') == 'RIGHT':
+                # Right-click: copy entire message to clipboard
+                self._copy_all_to_clipboard()
+                logger.info("Right-click: copied entire message to clipboard")
+                return True
 
         elif event.event_type == EventType.MOUSE_DRAG:
             if self._selecting:
@@ -2268,13 +2273,16 @@ class MarkdownMessageComponent(UIComponent):
 
             if event.data.get('ctrl', False):
                 if event.key == 'C':
-
+                    # Copy selection if active, otherwise copy entire message
                     if self._selection_active:
                         if self._copy_selection_to_clipboard():
                             logger.info("Copied selection to clipboard")
                         else:
                             logger.warning("No text selected for copying")
-                        return True
+                    else:
+                        self._copy_all_to_clipboard()
+                        logger.info("Copied entire message to clipboard (no selection)")
+                    return True
                 elif event.key == 'A':
 
                     if self._rendered_text_positions:
@@ -2461,3 +2469,30 @@ class MarkdownMessageComponent(UIComponent):
         except Exception as e:
             logger.error(f"Error copying to clipboard: {e}")
             return False
+
+    def _copy_all_to_clipboard(self):
+        """Copy entire message text to clipboard."""
+        try:
+            all_text = self._get_all_text()
+            if all_text:
+                bpy.context.window_manager.clipboard = all_text
+                logger.info(f"Copied entire message to clipboard: {len(all_text)} characters")
+                return True
+            return False
+        except Exception as e:
+            logger.error(f"Error copying entire message to clipboard: {e}")
+            return False
+
+    def _get_all_text(self) -> str:
+        """Get all text content from the message."""
+        try:
+            all_text_parts = []
+            for element in self.elements:
+                if hasattr(element, 'text') and element.text:
+                    all_text_parts.append(element.text)
+                elif element.element_type == 'code_block' and hasattr(element, 'code'):
+                    all_text_parts.append(f"```\n{element.code}\n```")
+            return "\n".join(all_text_parts)
+        except Exception as e:
+            logger.warning(f"Error getting all text: {e}")
+            return self.markdown_text
