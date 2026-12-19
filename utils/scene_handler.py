@@ -1,5 +1,5 @@
 """
-Scene change handler for Vibe4D addon.
+Scene change handler for Kiln addon.
 
 Monitors scene changes to auto-accept pending executions.
 """
@@ -67,7 +67,7 @@ class SceneChangeHandler:
             if not context.scene:
                 return
 
-            execution_pending = getattr(context.scene, 'vibe4d_execution_pending', False)
+            execution_pending = getattr(context.scene, 'kiln_execution_pending', False)
 
             if not execution_pending:
                 return
@@ -93,7 +93,7 @@ class SceneChangeHandler:
             if not context.scene:
                 return
 
-            execution_pending = getattr(context.scene, 'vibe4d_execution_pending', False)
+            execution_pending = getattr(context.scene, 'kiln_execution_pending', False)
 
             if execution_pending:
                 self._auto_accept_execution(context)
@@ -145,22 +145,22 @@ class SceneChangeHandler:
         """Auto-accept pending execution due to scene changes."""
         try:
 
-            execution_pending = getattr(context.scene, 'vibe4d_execution_pending', False)
+            execution_pending = getattr(context.scene, 'kiln_execution_pending', False)
             if not execution_pending:
                 return
 
-            context.scene.vibe4d_execution_pending = False
+            context.scene.kiln_execution_pending = False
 
-            for prop in ['vibe4d_pre_exec_object_count', 'vibe4d_pre_exec_material_count',
-                         'vibe4d_pre_exec_mesh_count', 'vibe4d_pre_exec_undo_steps']:
+            for prop in ['kiln_pre_exec_object_count', 'kiln_pre_exec_material_count',
+                         'kiln_pre_exec_mesh_count', 'kiln_pre_exec_undo_steps']:
                 if hasattr(context.scene, prop):
                     try:
                         del context.scene[prop]
                     except:
                         pass
 
-            if hasattr(context.scene, 'vibe4d_scene_modified'):
-                context.scene.vibe4d_scene_modified = False
+            if hasattr(context.scene, 'kiln_scene_modified'):
+                context.scene.kiln_scene_modified = False
 
             logger.info("Auto-accepted execution due to scene changes")
 

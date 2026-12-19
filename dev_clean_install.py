@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Development script to clean config and reinstall Vibe4D addon.
+Development script to clean config and reinstall Kiln addon.
 Usage: python dev_clean_install.py [--reinstall] [--blender-version VERSION]
 """
 
@@ -31,8 +31,8 @@ def find_latest_blender_version(config_dir: Path) -> str:
 
 
 def clean_config(config_dir: Path) -> bool:
-    """Clean the Vibe4D config directory."""
-    print("🧹 Cleaning Vibe4D config directory...")
+    """Clean the Kiln config directory."""
+    print("🧹 Cleaning Kiln config directory...")
     
     if config_dir.exists():
         try:
@@ -78,14 +78,14 @@ def reinstall_addon(script_dir: Path, blender_version: str = None) -> bool:
     
     # Find Blender version
     if blender_version:
-        addon_dir = blender_config / blender_version / "scripts" / "addons" / "vibe4d"
+        addon_dir = blender_config / blender_version / "scripts" / "addons" / "kiln"
     else:
         latest_version = find_latest_blender_version(blender_config)
         if not latest_version:
             print("   ❌ Could not find Blender version directory")
             print("   💡 Try specifying --blender-version (e.g., 4.5)")
             return False
-        addon_dir = blender_config / latest_version / "scripts" / "addons" / "vibe4d"
+        addon_dir = blender_config / latest_version / "scripts" / "addons" / "kiln"
         print(f"   📍 Using Blender version: {latest_version}")
     
     # Remove old addon if it exists
@@ -116,7 +116,7 @@ def reinstall_addon(script_dir: Path, blender_version: str = None) -> bool:
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Clean Vibe4D config and optionally reinstall addon"
+        description="Clean Kiln config and optionally reinstall addon"
     )
     parser.add_argument(
         "--reinstall",
@@ -135,18 +135,18 @@ def main():
     
     # Find config directory (check Flatpak first, then standard)
     home = Path.home()
-    flatpak_vibe4d_config = home / ".var" / "app" / "org.blender.Blender" / "config" / "blender" / "vibe4d"
-    standard_vibe4d_config = home / ".config" / "blender" / "vibe4d"
+    flatpak_kiln_config = home / ".var" / "app" / "org.blender.Blender" / "config" / "blender" / "kiln"
+    standard_kiln_config = home / ".config" / "blender" / "kiln"
     
     # Clean both possible locations
     success = True
-    if flatpak_vibe4d_config.exists():
+    if flatpak_kiln_config.exists():
         print("   📍 Found Flatpak config")
-        success = clean_config(flatpak_vibe4d_config) and success
-    if standard_vibe4d_config.exists():
+        success = clean_config(flatpak_kiln_config) and success
+    if standard_kiln_config.exists():
         print("   📍 Found standard config")
-        success = clean_config(standard_vibe4d_config) and success
-    if not flatpak_vibe4d_config.exists() and not standard_vibe4d_config.exists():
+        success = clean_config(standard_kiln_config) and success
+    if not flatpak_kiln_config.exists() and not standard_kiln_config.exists():
         print("   ℹ️  No existing config directories found")
     
     if not success:
@@ -161,7 +161,7 @@ def main():
         print("\n   📝 Next steps:")
         print("      1. Open Blender")
         print("      2. Edit > Preferences > Add-ons")
-        print("      3. Enable 'Vibe4D' addon (if not already enabled)")
+        print("      3. Enable 'Kiln' addon (if not already enabled)")
         print("      4. Reload addon if needed (disable then enable)")
     else:
         print("\n💡 Tip: Use --reinstall to also reinstall the addon")

@@ -1,5 +1,5 @@
 """
-Snapshot manager for Vibe4D Blender addon.
+Snapshot manager for Kiln Blender addon.
 
 Handles creation, restoration, and management of scene snapshots as .blend files.
 """
@@ -50,10 +50,10 @@ class SnapshotManager:
         is_flatpak = os.path.exists("/.flatpak-info")
         
         if is_flatpak:
-            flatpak_config = home / ".var" / "app" / "org.blender.Blender" / "config" / "blender" / "vibe4d"
+            flatpak_config = home / ".var" / "app" / "org.blender.Blender" / "config" / "blender" / "kiln"
             return flatpak_config
         else:
-            return home / ".config" / "blender" / "vibe4d"
+            return home / ".config" / "blender" / "kiln"
 
     def _load_manifest(self) -> Dict[str, Dict]:
         """Load the manifest.json file."""

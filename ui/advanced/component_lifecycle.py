@@ -1,5 +1,5 @@
 """
-Component lifecycle management system for Vibe4D UI.
+Component lifecycle management system for Kiln UI.
 
 This module provides comprehensive component creation, destruction, and memory
 management to prevent leaks and ensure proper cleanup.

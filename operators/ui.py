@@ -14,9 +14,9 @@ def get_ui_manager():
     return ui_manager
 
 
-class VIBE4D_OT_ui_modal_handler(Operator):
-    bl_idname = "vibe4d.ui_modal_handler"
-    bl_label = "Vibe4D UI Modal Handler"
+class KILN_OT_ui_modal_handler(Operator):
+    bl_idname = "kiln.ui_modal_handler"
+    bl_label = "Kiln UI Modal Handler"
     bl_description = "Handle input events for the advanced UI"
     bl_options = {'REGISTER'}
 
@@ -264,44 +264,44 @@ def _close_ui_area(context, target_area):
         logger.error("All methods to close UI area failed")
 
 
-class VIBE4D_OT_show_advanced_ui(Operator):
-    bl_idname = "vibe4d.show_advanced_ui"
+class KILN_OT_show_advanced_ui(Operator):
+    bl_idname = "kiln.show_advanced_ui"
     bl_label = "Show Advanced UI"
     bl_description = "Open the advanced UI overlay"
     bl_options = {'REGISTER'}
 
     def execute(self, context):
-        print("[VIBE4D] show_advanced_ui operator called!")
+        print("[KILN] show_advanced_ui operator called!")
         try:
             from ..ui.advanced.manager import ui_manager
             logger.info("show_advanced_ui operator called")
-            print("[VIBE4D] ui_manager imported successfully")
+            print("[KILN] ui_manager imported successfully")
 
             if ui_manager.is_ui_active():
-                self.report({'INFO'}, "Vibe4D panel already open")
+                self.report({'INFO'}, "Kiln panel already open")
                 logger.info("UI already active, skipping open")
                 return {'FINISHED'}
 
-            print("[VIBE4D] UI is not active, opening...")
+            print("[KILN] UI is not active, opening...")
             logger.info("Opening UI...")
             target_area = self._open_ui(context)
-            print(f"[VIBE4D] _open_ui returned: {target_area}")
+            print(f"[KILN] _open_ui returned: {target_area}")
             if target_area:
-                print("[VIBE4D] Target area found, enabling overlay")
+                print("[KILN] Target area found, enabling overlay")
                 logger.info("Target area found, enabling overlay")
                 ui_manager.enable_overlay(target_area)
-                self.report({'INFO'}, "Vibe4D panel opened")
+                self.report({'INFO'}, "Kiln panel opened")
                 logger.info("UI opened successfully")
-                print("[VIBE4D] UI enabled successfully")
+                print("[KILN] UI enabled successfully")
             else:
-                print("[VIBE4D] ERROR: _open_ui returned None")
+                print("[KILN] ERROR: _open_ui returned None")
                 logger.error("Failed to create UI viewport - no target area")
                 self.report({'ERROR'}, "Failed to create UI viewport")
                 return {'CANCELLED'}
 
             return {'FINISHED'}
         except Exception as e:
-            print(f"[VIBE4D] ERROR in show_advanced_ui: {e}")
+            print(f"[KILN] ERROR in show_advanced_ui: {e}")
             import traceback
             traceback.print_exc()
             logger.error(f"Error in show_advanced_ui: {e}", exc_info=True)
@@ -354,8 +354,8 @@ class VIBE4D_OT_show_advanced_ui(Operator):
         return None
 
 
-class VIBE4D_OT_close_advanced_ui(Operator):
-    bl_idname = "vibe4d.close_advanced_ui"
+class KILN_OT_close_advanced_ui(Operator):
+    bl_idname = "kiln.close_advanced_ui"
     bl_label = "Close Advanced UI"
     bl_description = "Close the advanced UI overlay"
     bl_options = {'REGISTER'}
@@ -365,13 +365,13 @@ class VIBE4D_OT_close_advanced_ui(Operator):
             from ..ui.advanced.manager import ui_manager
 
             if not ui_manager.is_ui_active():
-                self.report({'INFO'}, "Vibe4D panel already closed")
+                self.report({'INFO'}, "Kiln panel already closed")
                 return {'CANCELLED'}
 
             target_area = ui_manager.state.target_area
             ui_manager.disable_overlay()
             _close_ui_area(context, target_area)
-            self.report({'INFO'}, "Vibe4D panel closed")
+            self.report({'INFO'}, "Kiln panel closed")
             logger.info("UI closed via close operator")
             return {'FINISHED'}
         except Exception as e:
@@ -380,8 +380,8 @@ class VIBE4D_OT_close_advanced_ui(Operator):
             return {'CANCELLED'}
 
 
-class VIBE4D_OT_ui_settings_close(Operator):
-    bl_idname = "vibe4d.ui_settings_close"
+class KILN_OT_ui_settings_close(Operator):
+    bl_idname = "kiln.ui_settings_close"
     bl_label = "Close Settings"
     bl_description = "Close the settings overlay"
     bl_options = {'REGISTER'}
@@ -392,8 +392,8 @@ class VIBE4D_OT_ui_settings_close(Operator):
         return {'FINISHED'}
 
 
-class VIBE4D_OT_test_no_connection_view(Operator):
-    bl_idname = "vibe4d.test_no_connection_view"
+class KILN_OT_test_no_connection_view(Operator):
+    bl_idname = "kiln.test_no_connection_view"
     bl_label = "Test No Connection View"
     bl_description = "Test the no connection view functionality"
     bl_options = {'REGISTER'}
@@ -418,8 +418,8 @@ class VIBE4D_OT_test_no_connection_view(Operator):
             return {'CANCELLED'}
 
 
-class VIBE4D_OT_test_connectivity(Operator):
-    bl_idname = "vibe4d.test_connectivity"
+class KILN_OT_test_connectivity(Operator):
+    bl_idname = "kiln.test_connectivity"
     bl_label = "Test Connectivity"
     bl_description = "Test internet connectivity and switch to appropriate view"
     bl_options = {'REGISTER'}
@@ -443,8 +443,8 @@ class VIBE4D_OT_test_connectivity(Operator):
             return {'CANCELLED'}
 
 
-class VIBE4D_OT_ui_mouse_handler(Operator):
-    bl_idname = "vibe4d.ui_mouse_handler"
+class KILN_OT_ui_mouse_handler(Operator):
+    bl_idname = "kiln.ui_mouse_handler"
     bl_label = "Mouse Handler"
     bl_description = "Handle mouse events for the UI"
     bl_options = {'REGISTER'}
@@ -461,8 +461,8 @@ class VIBE4D_OT_ui_mouse_handler(Operator):
         return {'RUNNING_MODAL'}
 
 
-class VIBE4D_OT_ui_keyboard_handler(Operator):
-    bl_idname = "vibe4d.ui_keyboard_handler"
+class KILN_OT_ui_keyboard_handler(Operator):
+    bl_idname = "kiln.ui_keyboard_handler"
     bl_label = "Keyboard Handler"
     bl_description = "Handle keyboard events for the UI"
     bl_options = {'REGISTER'}
@@ -479,8 +479,8 @@ class VIBE4D_OT_ui_keyboard_handler(Operator):
         return {'RUNNING_MODAL'}
 
 
-class VIBE4D_OT_ui_login(Operator):
-    bl_idname = "vibe4d.ui_login"
+class KILN_OT_ui_login(Operator):
+    bl_idname = "kiln.ui_login"
     bl_label = "UI Login"
     bl_description = "Handle login form submission"
     bl_options = {'REGISTER'}
@@ -513,15 +513,15 @@ class VIBE4D_OT_ui_login(Operator):
 
 
 classes = [
-    VIBE4D_OT_ui_modal_handler,
-    VIBE4D_OT_show_advanced_ui,
-    VIBE4D_OT_close_advanced_ui,
-    VIBE4D_OT_ui_settings_close,
-    VIBE4D_OT_test_no_connection_view,
-    VIBE4D_OT_test_connectivity,
-    VIBE4D_OT_ui_mouse_handler,
-    VIBE4D_OT_ui_keyboard_handler,
-    VIBE4D_OT_ui_login,
+    KILN_OT_ui_modal_handler,
+    KILN_OT_show_advanced_ui,
+    KILN_OT_close_advanced_ui,
+    KILN_OT_ui_settings_close,
+    KILN_OT_test_no_connection_view,
+    KILN_OT_test_connectivity,
+    KILN_OT_ui_mouse_handler,
+    KILN_OT_ui_keyboard_handler,
+    KILN_OT_ui_login,
 ]
 
 

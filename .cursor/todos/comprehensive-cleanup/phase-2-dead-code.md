@@ -14,7 +14,7 @@ Remove unused modules and legacy files. This phase removes ~3,600+ lines of dead
 
 ### Task 2.1.1: Delete `utils/history_optimizer.py`
 - [ ] Verify no imports exist (confirmed: zero found)
-- [ ] Delete `/home/bnowak/repos/vibe4d-blender/utils/history_optimizer.py`
+- [ ] Delete `/home/bnowak/repos/kiln-blender/utils/history_optimizer.py`
 - [ ] Verify addon loads
 
 **Details:**
@@ -26,7 +26,7 @@ Remove unused modules and legacy files. This phase removes ~3,600+ lines of dead
 
 ### Task 2.1.2: Delete `engine/snapshot_optimizer.py`
 - [ ] Verify no imports exist (confirmed: zero found)
-- [ ] Delete `/home/bnowak/repos/vibe4d-blender/engine/snapshot_optimizer.py`
+- [ ] Delete `/home/bnowak/repos/kiln-blender/engine/snapshot_optimizer.py`
 - [ ] Verify addon loads
 
 **Details:**
@@ -45,13 +45,13 @@ Remove unused modules and legacy files. This phase removes ~3,600+ lines of dead
   - Option B: Remove connectivity check entirely
   - Option C: Check OpenRouter API status endpoint
 - [ ] Remove imports from `no_connection_view.py` (lines 203, 206, 288, 291)
-- [ ] Delete `/home/bnowak/repos/vibe4d-blender/api/client.py`
+- [ ] Delete `/home/bnowak/repos/kiln-blender/api/client.py`
 - [ ] Verify addon loads
 
 **Details:**
 - **Size:** 267 lines
-- **Purpose:** Legacy Emalak AI API client
-- **Problem:** Points to `https://api.emalakai.com` - no longer used
+- **Purpose:** Legacy the upstream vendor API client
+- **Problem:** Points to `(URL removed in de-brand)` - no longer used
 
 ---
 
@@ -60,12 +60,12 @@ Remove unused modules and legacy files. This phase removes ~3,600+ lines of dead
   - `StreamingResponse` class is imported by `enhanced_openrouter_client.py`
 - [ ] Extract `StreamingResponse` class to `enhanced_openrouter_client.py` or create `api/types.py`
 - [ ] Update import in `enhanced_openrouter_client.py`
-- [ ] Delete `/home/bnowak/repos/vibe4d-blender/api/websocket_client.py`
+- [ ] Delete `/home/bnowak/repos/kiln-blender/api/websocket_client.py`
 - [ ] Verify addon loads
 
 **Details:**
 - **Size:** 968 lines
-- **Purpose:** Legacy WebSocket client for Emalak AI
+- **Purpose:** Legacy WebSocket client for the upstream vendor
 - **Keep:** Only `StreamingResponse` dataclass
 
 ---
@@ -73,7 +73,7 @@ Remove unused modules and legacy files. This phase removes ~3,600+ lines of dead
 ### Task 2.2.3: Remove empty `auth/` directory
 - [ ] Verify `auth/__init__.py` only contains stub functions
 - [ ] Verify not imported from main `__init__.py`
-- [ ] Delete `/home/bnowak/repos/vibe4d-blender/auth/` directory
+- [ ] Delete `/home/bnowak/repos/kiln-blender/auth/` directory
 - [ ] Update `operators/__init__.py` if needed (imports `from . import auth`)
 - [ ] Wait - check if `operators/auth.py` is different from `auth/__init__.py`
   - `operators/auth.py` contains Discord/Website operators - KEEP this
@@ -93,7 +93,7 @@ Remove unused modules and legacy files. This phase removes ~3,600+ lines of dead
 - [ ] Verify addon loads
 
 **Details:**
-- File contains `VIBE4D_OT_open_discord`, `VIBE4D_OT_open_website`, `VIBE4D_OT_clear_network_error`
+- File contains `KILN_OT_open_discord`, `KILN_OT_open_website`, `KILN_OT_clear_network_error`
 - These are link/external operators, not auth
 
 ---
@@ -115,7 +115,7 @@ Remove unused modules and legacy files. This phase removes ~3,600+ lines of dead
 ---
 
 ### Task 2.3.3: Remove unused `SSEEventBatcher` class
-- [ ] Review `/home/bnowak/repos/vibe4d-blender/api/streaming_parser.py`
+- [ ] Review `/home/bnowak/repos/kiln-blender/api/streaming_parser.py`
 - [ ] Lines 341-380: `SSEEventBatcher` class is defined but never used
 - [ ] Remove the class
 - [ ] Verify addon loads

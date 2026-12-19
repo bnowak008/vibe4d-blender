@@ -112,7 +112,7 @@ class BridgeRequestHandler(http.server.BaseHTTPRequestHandler):
 
                         success, error = executor.execute_code(bpy.context)
                         if success:
-                            console_output = getattr(bpy.context.scene, 'vibe4d_console_output', '')
+                            console_output = getattr(bpy.context.scene, 'kiln_console_output', '')
                             if console_output:
                                 result_queue.put({'status': 'success', 'result': console_output})
                             else:
@@ -196,8 +196,8 @@ class BridgeRequestHandler(http.server.BaseHTTPRequestHandler):
                         from ..utils.storage import secure_storage
                         context = bpy.context
                         
-                        model = getattr(context.scene, 'vibe4d_model', 'gpt-4o-mini')
-                        custom_instruction = getattr(context.scene, 'vibe4d_custom_instruction', '')
+                        model = getattr(context.scene, 'kiln_model', 'gpt-4o-mini')
+                        custom_instruction = getattr(context.scene, 'kiln_custom_instruction', '')
                         api_key = secure_storage.load_openrouter_api_key() or ''
                         
                         result_queue.put({
@@ -239,11 +239,11 @@ class BridgeRequestHandler(http.server.BaseHTTPRequestHandler):
                         api_key = settings.get('openrouter_api_key', '')
                         
                         if model:
-                            context.scene.vibe4d_model = model
+                            context.scene.kiln_model = model
                             settings_manager.save_settings(context)
                         
                         if custom_instruction is not None:
-                            context.scene.vibe4d_custom_instruction = custom_instruction
+                            context.scene.kiln_custom_instruction = custom_instruction
                             from ..utils.instructions_manager import instruction_manager
                             instruction_manager.save_instruction(context)
                         
@@ -279,7 +279,7 @@ class BridgeRequestHandler(http.server.BaseHTTPRequestHandler):
                         from ..utils.instructions_manager import instruction_manager
                         context = bpy.context
                         
-                        context.scene.vibe4d_custom_instruction = instruction
+                        context.scene.kiln_custom_instruction = instruction
                         success = instruction_manager.save_instruction(context)
                         
                         if success:

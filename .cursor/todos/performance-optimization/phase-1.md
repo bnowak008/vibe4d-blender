@@ -1,7 +1,7 @@
 # Phase 1: Critical Performance Fixes - Performance Optimization
 
 ## Description
-Phase 1 focuses on immediate high-impact optimizations that address the most critical performance bottlenecks identified in the Vibe4D addon. These optimizations target UI rendering inefficiencies, token utilization waste, memory leaks, and basic performance monitoring. The goal is to achieve 50-70% immediate performance improvement with minimal breaking changes.
+Phase 1 focuses on immediate high-impact optimizations that address the most critical performance bottlenecks identified in the Kiln addon. These optimizations target UI rendering inefficiencies, token utilization waste, memory leaks, and basic performance monitoring. The goal is to achieve 50-70% immediate performance improvement with minimal breaking changes.
 
 **Critical Issues Addressed:**
 - UI frame rates dropping to 10-15 FPS during active use

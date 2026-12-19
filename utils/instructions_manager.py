@@ -1,5 +1,5 @@
 """
-Custom instruction manager for Vibe4D addon.
+Custom instruction manager for Kiln addon.
 
 Handles loading and saving custom instruction between sessions.
 """
@@ -37,7 +37,7 @@ class InstructionManager:
                 self.is_initialized = True
                 return True
 
-            context.scene.vibe4d_custom_instruction = str(saved_instruction)
+            context.scene.kiln_custom_instruction = str(saved_instruction)
 
             self.is_initialized = True
             return True
@@ -50,7 +50,7 @@ class InstructionManager:
     def save_instruction(self, context) -> bool:
         """Save current custom instruction to persistent storage."""
         try:
-            instruction = getattr(context.scene, 'vibe4d_custom_instruction', '')
+            instruction = getattr(context.scene, 'kiln_custom_instruction', '')
 
             success = secure_storage.save_custom_instruction(instruction)
 
@@ -69,7 +69,7 @@ class InstructionManager:
         """Clear custom instruction from both scene and storage."""
         try:
 
-            context.scene.vibe4d_custom_instruction = ""
+            context.scene.kiln_custom_instruction = ""
 
             secure_storage.clear_custom_instruction()
 
@@ -191,10 +191,10 @@ class InstructionManager:
             if saved_instruction is None:
                 logger.info("No saved custom instruction found for force reload")
 
-                context.scene.vibe4d_custom_instruction = ""
+                context.scene.kiln_custom_instruction = ""
                 return True
 
-            context.scene.vibe4d_custom_instruction = str(saved_instruction)
+            context.scene.kiln_custom_instruction = str(saved_instruction)
 
             return True
 

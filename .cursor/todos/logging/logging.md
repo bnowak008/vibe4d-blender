@@ -1,7 +1,7 @@
 # Logging Improvement Strategy Todo List
 
 ## Description
-This task covers the complete overhaul of the logging system in Vibe4D. 
+This task covers the complete overhaul of the logging system in Kiln. 
 The goal is to move from ad-hoc console logging to a robust, persistent, and production-ready logging system that aids in debugging and provides meaningful insights.
 We will unify logging initialization, introduce file persistence with rotation, ensure sensitive data is scrubbed, and allow user configuration.
 
@@ -18,10 +18,10 @@ We will unify logging initialization, introduce file persistence with rotation, 
 - [ ] Unify Logging Infrastructure
   - [ ] Refactor `utils/logger.py` to support a unified configuration
   - [ ] Ensure all modules use the central logger configuration
-  - [ ] Standardize logger naming convention (e.g., `vibe4d.module`)
+  - [ ] Standardize logger naming convention (e.g., `kiln.module`)
 - [ ] Basic File Logging
   - [ ] Implement `RotatingFileHandler` in `utils/logger.py`
-  - [ ] Define default log directory in `~/.config/blender/vibe4d/logs/`
+  - [ ] Define default log directory in `~/.config/blender/kiln/logs/`
 
 ## Phase 2: Configuration & Persistence
 - [ ] User Settings
@@ -49,7 +49,7 @@ We will unify logging initialization, introduce file persistence with rotation, 
   - [ ] Link Debug Console to file logs if possible
 
 ## Memory
-- Current logging is split between `AddonLogger` and `setup_vibe4d_logging`.
+- Current logging is split between `AddonLogger` and `setup_kiln_logging`.
 - `LogBufferHandler` is used for the in-app debug console.
 - Most modules use `logging.getLogger(__name__)`, which relies on correct root/parent configuration.
 

@@ -226,8 +226,8 @@ class EnhancedOpenRouterClient:
             headers = {
                 "Authorization": f"Bearer {self.api_key}",
                 "Content-Type": "application/json",
-                "HTTP-Referer": "https://github.com/vibe4d/blender-addon",
-                "X-Title": "Vibe4D Blender Addon",
+                "HTTP-Referer": "https://github.com/kiln/blender-addon",
+                "X-Title": "Kiln Blender Addon",
                 "Accept": "text/event-stream",
                 "Cache-Control": "no-cache"
             }
@@ -254,7 +254,7 @@ class EnhancedOpenRouterClient:
                 try:
                     import tempfile
                     import os
-                    debug_path = os.path.join(tempfile.gettempdir(), 'vibe4d_last_request.json')
+                    debug_path = os.path.join(tempfile.gettempdir(), 'kiln_last_request.json')
                     with open(debug_path, 'w', encoding='utf-8') as f:
                         f.write(json_str)
                     logger.info(f"Debug: Wrote request JSON to {debug_path}")
@@ -983,8 +983,8 @@ class EnhancedOpenRouterClient:
                 "Authorization": f"Bearer {key}",
                 "Content-Type": "application/json",
                 "Accept": "application/json",
-                "HTTP-Referer": "https://github.com/vibe4d/blender-addon",
-                "X-Title": "Vibe4D Blender Addon"
+                "HTTP-Referer": "https://github.com/kiln/blender-addon",
+                "X-Title": "Kiln Blender Addon"
             }
             
             # Use optimized HTTP client for validation
@@ -1019,8 +1019,8 @@ class EnhancedOpenRouterClient:
                 "Authorization": f"Bearer {key}",
                 "Content-Type": "application/json",
                 "Accept": "application/json",
-                "HTTP-Referer": "https://github.com/vibe4d/blender-addon",
-                "X-Title": "Vibe4D Blender Addon"
+                "HTTP-Referer": "https://github.com/kiln/blender-addon",
+                "X-Title": "Kiln Blender Addon"
             }
             
             # Use optimized HTTP client

@@ -790,7 +790,7 @@ class ImprovedUIFactory:
                 import bpy
                 context = bpy.context
                 from ...utils.history_manager import history_manager
-                current_chat_id = getattr(context.scene, 'vibe4d_current_chat_id', '')
+                current_chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
                 if current_chat_id:
                     current_text = self.get_send_text()
                     history_manager.save_unsent_text(context, current_chat_id, current_text)
@@ -806,7 +806,7 @@ class ImprovedUIFactory:
                 import bpy
                 context = bpy.context
                 from ...utils.history_manager import history_manager
-                current_chat_id = getattr(context.scene, 'vibe4d_current_chat_id', '')
+                current_chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
                 if current_chat_id:
                     history_manager.restore_unsent_text(context, current_chat_id)
                     logger.debug(f"Restored unsent text after UI change for chat: {current_chat_id}")

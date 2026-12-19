@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Build script for Vibe4D Blender addon.
+Build script for Kiln Blender addon.
 Creates a zip file ready for installation in Blender.
 """
 
@@ -50,7 +50,7 @@ def build_addon():
     dist_dir = root_dir / 'dist'
     dist_dir.mkdir(exist_ok=True)
     
-    zip_path = dist_dir / 'vibe4d.zip'
+    zip_path = dist_dir / 'kiln.zip'
     
     # Remove old zip if it exists
     if zip_path.exists():
@@ -58,7 +58,7 @@ def build_addon():
         print(f"Removed old {zip_path}")
     
     # Addon directory name (must match the folder name Blender will create)
-    addon_dir_name = 'vibe4d'
+    addon_dir_name = 'kiln'
     
     print(f"Building addon zip: {zip_path}")
     print(f"Addon directory: {addon_dir_name}/")

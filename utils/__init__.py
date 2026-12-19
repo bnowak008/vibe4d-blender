@@ -1,5 +1,5 @@
 """
-Utilities package for Vibe4D addon.
+Utilities package for Kiln addon.
 """
 
 from .json_utils import BlenderJSONEncoder, to_json_serializable

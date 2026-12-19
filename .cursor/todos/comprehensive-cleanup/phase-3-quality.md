@@ -13,7 +13,7 @@ Fix bugs, remove debug code, standardize formatting, and improve code quality.
 ## 3.1 Bug Fixes
 
 ### Task 3.1.1: Fix `engine/executor.py` - Undefined variable risk
-- [ ] Open `/home/bnowak/repos/vibe4d-blender/engine/executor.py`
+- [ ] Open `/home/bnowak/repos/kiln-blender/engine/executor.py`
 - [ ] Find the stdout redirection code around line 200-230
 - [ ] Initialize `original_stdout = None` and `original_stderr = None` before try block
 - [ ] Add check before restoring: `if original_stdout is not None:`
@@ -46,7 +46,7 @@ finally:
 ---
 
 ### Task 3.1.2: Fix `utils/error_utils.py` - Unimplemented function
-- [ ] Open `/home/bnowak/repos/vibe4d-blender/utils/error_utils.py`
+- [ ] Open `/home/bnowak/repos/kiln-blender/utils/error_utils.py`
 - [ ] Line 12: `format_error_message()` only returns `user_message`
 - [ ] Either implement the function properly OR simplify signature
 - [ ] Option A: Implement formatting with all parameters
@@ -62,7 +62,7 @@ def format_error_message(error_code: str, user_message: str, suggestions: List[s
 ---
 
 ### Task 3.1.3: Fix `utils/storage.py` - Type hint error
-- [ ] Open `/home/bnowak/repos/vibe4d-blender/utils/storage.py`
+- [ ] Open `/home/bnowak/repos/kiln-blender/utils/storage.py`
 - [ ] Line 157: Change `any` to `Any` (needs `from typing import Any`)
 - [ ] Line 235: Same fix if present
 - [ ] Verify type hints are correct
@@ -74,7 +74,7 @@ def format_error_message(error_code: str, user_message: str, suggestions: List[s
 ## 3.2 Debug Code Cleanup
 
 ### Task 3.2.1: Remove debug code from `api/enhanced_openrouter_client.py`
-- [ ] Open `/home/bnowak/repos/vibe4d-blender/api/enhanced_openrouter_client.py`
+- [ ] Open `/home/bnowak/repos/kiln-blender/api/enhanced_openrouter_client.py`
 - [ ] Find lines 216-225 (debug JSON file writing)
 - [ ] Remove or guard with debug flag:
   ```python
@@ -89,7 +89,7 @@ def format_error_message(error_code: str, user_message: str, suggestions: List[s
 try:
     import tempfile
     import os
-    debug_path = os.path.join(tempfile.gettempdir(), 'vibe4d_last_request.json')
+    debug_path = os.path.join(tempfile.gettempdir(), 'kiln_last_request.json')
     with open(debug_path, 'w', encoding='utf-8') as f:
         f.write(json_str)
     logger.info(f"Debug: Wrote request JSON to {debug_path}")
@@ -105,7 +105,7 @@ except Exception as write_err:
 - [ ] Install black or ruff if not available
 - [ ] Run formatter (excluding packages/):
   ```bash
-  cd /home/bnowak/repos/vibe4d-blender
+  cd /home/bnowak/repos/kiln-blender
   python -m black . --exclude "packages/"
   # OR
   ruff format . --exclude packages/
@@ -126,7 +126,7 @@ except Exception as write_err:
 ## 3.4 Security Documentation
 
 ### Task 3.4.1: Document executor security model
-- [ ] Open `/home/bnowak/repos/vibe4d-blender/engine/executor.py`
+- [ ] Open `/home/bnowak/repos/kiln-blender/engine/executor.py`
 - [ ] Add docstring explaining security model:
   - What's blocked (dangerous imports, builtins)
   - What's allowed (bpy, math, etc.)

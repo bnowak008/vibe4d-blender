@@ -1,5 +1,5 @@
 """
-Error learning system for Vibe4D addon.
+Error learning system for Kiln addon.
 
 Captures execution errors and their patterns to improve future code generation.
 """
@@ -19,7 +19,7 @@ class ErrorLearningManager:
     MAX_ERRORS = 50
     
     def __init__(self):
-        self.config_dir = Path.home() / ".config" / "blender" / "vibe4d"
+        self.config_dir = Path.home() / ".config" / "blender" / "kiln"
         self.errors_file = self.config_dir / "learned_errors.json"
         self.config_dir.mkdir(parents=True, exist_ok=True)
         self._errors_cache: Optional[List[Dict[str, Any]]] = None

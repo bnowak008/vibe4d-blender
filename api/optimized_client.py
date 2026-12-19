@@ -326,7 +326,7 @@ class OptimizedHTTPClient:
         
         # Normalize headers
         headers = headers or {}
-        headers.setdefault('User-Agent', 'Vibe4D-Blender-Addon/1.0')
+        headers.setdefault('User-Agent', 'Kiln-Blender-Addon/1.0')
         
         # Check cache first (for GET requests, and not streaming)
         if use_cache and method.upper() == 'GET' and not stream:

@@ -1,5 +1,5 @@
 """
-Code execution engine for Vibe4D addon.
+Code execution engine for Kiln addon.
 
 Handles safe code execution with rollback capabilities and error reporting.
 """
@@ -60,12 +60,12 @@ class PrintCapture :
             self .outputs .append (text .strip ())
 
             try :
-                current_output =getattr (self .context .scene ,'vibe4d_console_output','')
+                current_output =getattr (self .context .scene ,'kiln_console_output','')
                 if current_output :
                     new_output =current_output +'\n'+text .strip ()
                 else :
                     new_output =text .strip ()
-                self .context .scene .vibe4d_console_output =new_output 
+                self .context .scene .kiln_console_output =new_output 
             except Exception as e :
                 logger .error (f"Failed to update console output: {str(e)}")
 
@@ -161,7 +161,7 @@ class CodeExecutor :
             logger .info (f"Executing code (ID: {self.execution_state.execution_id})")
 
 
-            context .scene .vibe4d_console_output =""
+            context .scene .kiln_console_output =""
 
 
             safe_globals =self ._prepare_safe_globals ()
@@ -668,7 +668,7 @@ class CodeExecutor :
             rollback_success =self ._rollback_changes (context )
 
 
-            context .scene .vibe4d_console_output =""
+            context .scene .kiln_console_output =""
 
 
             self .execution_state .clear ()
@@ -837,10 +837,10 @@ class CodeExecutor :
             self .execution_state .clear ()
 
 
-            context .scene .vibe4d_final_code =""
-            context .scene .vibe4d_last_error =""
-            context .scene .vibe4d_console_output =""
-            context .scene .vibe4d_prompt =""
+            context .scene .kiln_final_code =""
+            context .scene .kiln_last_error =""
+            context .scene .kiln_console_output =""
+            context .scene .kiln_prompt =""
 
 
             for area in bpy .context .screen .areas :
@@ -882,11 +882,11 @@ class CodeExecutor :
             self .execution_state .clear ()
 
 
-            context .scene .vibe4d_final_code =""
-            context .scene .vibe4d_last_error =""
-            context .scene .vibe4d_console_output =""
-            context .scene .vibe4d_execution_pending =False 
-            context .scene .vibe4d_prompt =""
+            context .scene .kiln_final_code =""
+            context .scene .kiln_last_error =""
+            context .scene .kiln_console_output =""
+            context .scene .kiln_execution_pending =False 
+            context .scene .kiln_prompt =""
 
 
             for area in bpy .context .screen .areas :

@@ -64,8 +64,8 @@ def install_log_buffer(max_lines: int = _MAX_LINES_DEFAULT, level: int = logging
     # Attach to root + known addon loggers.
     targets = [
         logging.getLogger(),              # root
-        logging.getLogger("Vibe4D"),      # AddonLogger default name
-        logging.getLogger("vibe4d"),      # repo-wide logger
+        logging.getLogger("Kiln"),      # AddonLogger default name
+        logging.getLogger("kiln"),      # repo-wide logger
     ]
 
     for lg in targets:

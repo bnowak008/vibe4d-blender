@@ -1,5 +1,5 @@
 """
-GPU resource management system for Vibe4D UI.
+GPU resource management system for Kiln UI.
 
 This module provides comprehensive GPU texture management, reference counting,
 and automatic cleanup to prevent VRAM leaks.

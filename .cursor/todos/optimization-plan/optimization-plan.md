@@ -1,7 +1,7 @@
 # Optimization and Refactor Plan Todo List
 
 ## Description
-Detailed plan for optimizing the Vibe4D Blender addon, focusing on token usage, code quality, and performance.
+Detailed plan for optimizing the Kiln Blender addon, focusing on token usage, code quality, and performance.
 - ALWAYS USE CHECKBOXES for all actionable items
 - This file tracks the implementation of the comprehensive analysis and optimization proposal.
 - Tasks cover token cost reduction, code cleanup, architectural improvements, and performance enhancements.
@@ -197,7 +197,7 @@ Detailed plan for optimizing the Vibe4D Blender addon, focusing on token usage, 
   - [x] Currently stores base64 in `.blend` file properties
   - [x] Can bloat file size significantly
 - [x] Implement disk-based storage for temporary images
-  - [x] Store in `~/.config/blender/vibe4d/cache/images/`
+  - [x] Store in `~/.config/blender/kiln/cache/images/`
   - [x] Use content-hash based filenames for deduplication
   - [x] Implement TTL-based cleanup (e.g., 24 hours)
 - [x] Update history manager to store file paths instead of base64 data

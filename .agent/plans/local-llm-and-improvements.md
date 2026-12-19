@@ -67,12 +67,15 @@ Scope notes:
 
 ## Phase 1.5 — De-brand: remove EmalakAI + Vibe4D identity (fork rename)
 
-Blocked on ONE decision: the new project name. Needs both a display label and a
-case convention set: label `NewName`, lowercase namespace `newname`, class prefix
-`NEWNAME_OT_/PT_/C_`.
+NAME DECIDED (owner delegated): **Kiln** — a kiln fires on your own machine
+(local-first fit) and the ceramics/sculpting motif suits Blender. Conventions:
+label `Kiln`, namespace `kiln` (bpy.ops.kiln.*, scene.kiln_*, ~/.config/blender/
+kiln, dist/kiln.zip, `import kiln`), class prefix `KILN_OT_/PT_/C_`.
 
-- [ ] 1.5.0 Pick name/namespace (owner). Repo dir `vibe4d-blender` may stay (local
-      path only) — but everything shipped/generated must change.
+- [x] 1.5.0 Done — see conventions above. Repo dir `vibe4d-blender` stays (local
+      path only). bl_info: author Brent Nowak, doc_url cleared (no site yet),
+      description "Local-first AI assistant for Blender (local LLM servers;
+      OpenRouter optional)".
 - [x] 1.5.1 EmalakAI (unconditional, ~4 sites) — DONE except operators/auth.py +
       WM props (gated on rename/3.5, listed at end):
   - api/client.py deleted (after Phase 3.5 replaces its call sites — order matters).
@@ -86,7 +89,18 @@ case convention set: label `NewName`, lowercase namespace `newname`, class prefi
       vibe4d.com + upstream Discord invite), WM license/usage props
       (properties.py:217-310) and operators/bridge.py deletion remain gated on
       rename + 3.5.
-- [ ] 1.5.2 Mechanical rename (scripted sed + review, ~35 files):
+- [x] 1.5.2 DONE — global sed (VIBE4D→KILN, Vibe4D→Kiln, vibe4d→kiln) over every
+      tracked text file (git ls-files *.py/*.sh/*.md/*.mdc/*.json, minus .agent;
+      docs/media binaries untouched). Result: 34 bl_idnames `kiln.*`, KILN_*
+      classes, ~40 Scene/WM kiln_* props, logger names changed in lockstep
+      (logger.py + log_buffer.py:67-68), thread prefixes, image datablock prefixes,
+      User-Agent Kiln-Blender-Addon/1.0, request metadata Kiln/Kiln Team, temp
+      file kiln_last_request.json, request_builder.py:111-126 matcher now
+      'Kiln'/'kiln' (lockstep with bl_info + package name), tools_api.py doctest
+      examples `import kiln`. Bonus: removed the entire "Vibe4D links" block from
+      settings_view (Website/Twitter/Discord links + handlers) and the
+      open_discord/open_website ops from operators/auth.py (upstream Discord
+      invite + vibe4d.ai). Sed details that were relevant per category:
   - Identifiers: `VIBE4D_OT_*/VIBE4D_PT_*/VIBE4D_C*` class names + bl_idname
     strings, Scene/WM `vibe4d_*` property names (properties.py + ALL getattr/setattr
     string call sites — history_manager/executor/request_builder/instructions_manager
@@ -104,26 +118,30 @@ case convention set: label `NewName`, lowercase namespace `newname`, class prefi
     the new name or version detection silently degrades.
   - tools_api.py: ~16 `>>> import vibe4d` doctest examples → new package import
     (public API name = installed package dir, see 1.5.3).
-- [ ] 1.5.3 Package/artifacts: build.py addon_dir_name + zip name (:53,61) →
-      `<newname>.zip`; dev_clean_install.sh (:8,56,65) config/addon dirs;
-      no_connection_view & any other `from vibe4d...` fallback imports (grep the
-      whole tree; dev scripts included).
-- [ ] 1.5.4 Config-dir migration: ~/.config/blender/vibe4d → .../<newname>
-      (storage.py:39-43, snapshot_manager.py:53-56, error_learning.py:22,
-      history_manager.py:802, async_storage.py:755 — plus the Flatpak twin).
-      First-run move-or-copy in SecureStorage._get_config_dir; MUST NOT lose
-      openrouter.json (the user's API key) or settings/instructions/snapshots.
-- [ ] 1.5.5 .blend compat decision: renamed Scene props load as absent in old
-      files (Blender drops unknown IDs silently — chat history/model/instruction
-      per-file state resets). Either ship a one-time load_post migration (old props
-      registered temporarily as private `<ns>_legacy_*` mirrors) or explicitly
-      accept per-file reset. Recommend: accept (dev fork), document in README.
-- [ ] 1.5.6 Verify: `python3 -m compileall .`; grep -rIi 'vibe4d|emalak' must be
-      clean outside this plan file; Blender register/unregister + smoke chat;
-      check nothing references old bpy.ops IDs externally (keymaps, user macros).
-- NOTE: Phase 2/3 bullets below still say `scene.vibe4d_model`,
-      `VIBE4D_OT_enter_model`, `bpy.ops.vibe4d.enter_model`, etc. — implement them
-      directly with the new names (pre-rename identifiers, not extra work).
+- [x] 1.5.3 DONE — build.py → dist/kiln.zip, addon_dir_name 'kiln' (:53,61);
+      dev_clean_install.sh paths + prompts; no `from vibe4d...` fallback imports
+      remain (grep-verified).
+- [x] 1.5.4 DONE — SecureStorage._migrate_legacy_config_dir (utils/storage.py,
+      runs in __init__ before mkdir, covers Flatpak twin via config_dir.parent):
+      moves every item from ~/.config/blender/vibe4d into .../kiln, never
+      overwrites existing files, removes the old dir when emptied, non-fatal on
+      error. openrouter.json (API key) + settings/instructions/snapshots migrate.
+      error_learning.py learned_errors.json and the archives dir
+      (history_manager.py:802, user_resource('CONFIG')/kiln/archives) are
+      best-effort/recreatable — not migrated. NOTE: the literal 'vibe4d' in
+      storage.py migration code is the ONLY allowed reference left.
+- [x] 1.5.5 DECIDED: accept per-file .blend reset (dev fork; no legacy-prop shim).
+      Old files load with kiln_* props absent — chat history/model/instruction
+      per-file state starts fresh. Document in README (Phase 5).
+- [x] 1.5.6 VERIFIED (automated): compileall clean; grep -rIi 'vibe4d|emalak' is
+      clean across ALL tracked files except storage.py migration code and this
+      plan; stale .cursor todo docs neutralized. REMAINING (manual, in Blender):
+      register/unregister + smoke chat; check user keymaps/macros for old
+      bpy.ops.vibe4d.* IDs.
+- NOTE: this file was written pre-rename; wherever Phase 2/3 bullets say
+      `scene.vibe4d_model`, `VIBE4D_OT_enter_model`, `bpy.ops.vibe4d.enter_model`,
+      `VIBE4D_VERSION` etc., the code now uses the kiln equivalents — implement
+      those items directly against kiln_* names.
 
 ## Phase 2 — Correctness bug fixes (pre-feature)
 
@@ -168,20 +186,24 @@ case convention set: label `NewName`, lowercase namespace `newname`, class prefi
 ## Phase 3 — Local LLM provider abstraction (the feature)
 
 Design: a `provider` dict {type: "openrouter" | "openai_compat", base_url, api_key,
-model} in secure storage. openrouter = today's behavior, default. openai_compat =
+model} in secure storage. LOCAL-FIRST per owner directive: openai_compat is the
+focus and the default; openrouter remains fully supported (key flow unchanged),
+just no longer the assumed default. openai_compat =
 any server speaking OpenAI HTTP (Ollama :11434/v1, LM Studio :1234/v1, llama.cpp
 llama-server :8080/v1, vLLM :8000/v1).
 
 - [ ] 3.1 **Storage** (utils/storage.py): add provider.json via existing
       `_atomic_write` pattern (see openrouter key methods :440-480):
       `save_provider_config()/load_provider_config()/clear_provider_config()`.
-      Defaults: type=openrouter, base_url=https://openrouter.ai/api/v1,
-      api_key=None (falls back to openrouter.json key when type=openrouter).
+      Defaults (local-first): type=openai_compat,
+      base_url=http://localhost:11434/v1 (Ollama), api_key=None; when
+      type=openrouter, fall back to the openrouter.json key as today.
       Normalize base_url: strip trailing '/', require http(s)://, block 0.0.0.0.
 - [ ] 3.2 **Client** (api/enhanced_openrouter_client.py):
   - Replace class constant BASE_URL (:64) with instance resolution:
-    `self._resolve_base_url()` from provider config; keep OpenRouter default when
-    no config. Update usages :223, :980, :1016.
+    `self._resolve_base_url()` from provider config; with no saved config resolve
+    to the LOCAL default (Ollama URL from 3.1), not OpenRouter (local-first).
+    Update usages :223, :980, :1016.
   - Auth: skip/allow dummy `Authorization` when provider has no key (currently
     hard-fails at :166 and sends `Bearer {self.api_key}` :227).
   - Keep HTTP-Referer/X-Title headers only for OpenRouter (harmless either way).
@@ -200,9 +222,9 @@ llama-server :8080/v1, vLLM :8000/v1).
     settings_manager.save_settings.
   - Show tool-support as a hint only; real capability is per-model/per-server.
 - [ ] 3.4 **Settings UI** (ui/advanced/views/settings_view.py): new "LLM Provider"
-      section above the API key section (:539 area; follow the section pattern used
-      by api_key_section_title / instruction_section_title :654 / links :702):
-      - provider type toggle (OpenRouter | Local/OpenAI-compatible)
+      section above the API key section (:539 area; follow the api_key_section_title
+      section pattern; the old "links" section at :702 was deleted in the de-brand):
+      - provider type toggle (Local/OpenAI-compatible | OpenRouter), default Local
       - base URL TextInput (placeholder http://localhost:11434/v1)
       - optional API key TextInput (masked; only shown for remote)
       - "Test connection" button → background thread → probe `{base_url}/models`
@@ -211,10 +233,11 @@ llama-server :8080/v1, vLLM :8000/v1).
       - persist via provider config from 3.1; on save, refresh model cache
         (operators.model_selector._cached_models reset + VIBE4D_OT_RefreshModels).
 - [ ] 3.5 **Connection gating** (critical: offline local use must work):
-  - no_connection_view.check_internet_connection (:283-299) currently POSTs
-    api.emalakai.com/v1/license/verify — replace with provider-aware probe:
-    openai_compat → GET {base_url}/models (5s timeout); openrouter → existing
-    8.8.8.8-style ping or HEAD https://openrouter.ai (no more Emalak dependency).
+  - no_connection_view.check_internet_connection currently does an interim neutral
+    HEAD https://openrouter.ai (Emalak dependency already removed in 1.5.1 — but
+    it still internet-gates local users, MUST be fixed here): provider-aware probe
+    — openai_compat → GET {base_url}/models (5s timeout, localhost = offline-OK);
+    openrouter → HEAD https://openrouter.ai.
   - Update ui_factory.check_and_handle_connectivity (:617-648),
     switch_to_appropriate_view_on_startup (:641-672: also treat valid provider
     config as 'has credentials' when key not required), no_connection_view retry
@@ -274,13 +297,18 @@ llama-server :8080/v1, vLLM :8000/v1).
 
 ## Risks / open questions
 
-- Tool calling quality varies wildly with local models; keep OpenRouter as default
-  provider. Consider an in-UI note recommending tool-capable models (qwen2.5-coder,
-  hermes, llama-3.1-70b+).
-- Phase 1 deletions depend on Phase 3.5 for the connectivity call sites — order
-  matters; do 3.5 before deleting api/client.py.
-- The 16 uncommitted files touch manager.py/storage.py/history_manager.py — the
-  same files this plan edits. Land Phase 0 first to avoid conflicts.
+- Tool calling quality varies wildly with local models; local is the default now
+  (owner directive) — surface an in-UI note recommending tool-capable models
+  (qwen2.5-coder, hermes, llama-3.1-70b+) and a one-click switch to OpenRouter in
+  settings for users without a local server. Until 3.5 lands, the interim
+  openrouter.ai connectivity probe will mis-gate purely-offline local users.
+- Phase 1 deletions: api/client.py + auth/ already deleted (1.5.1, ahead of
+  schedule — the neutral probe replaced the call sites). Remaining deletions
+  gated on 3.5 + rename leftovers: operators/auth.py remainder, WM license/usage
+  props (properties.py:217-310), operators/bridge.py + api/bridge.py.
+- The former 16 uncommitted files are now committed (tree clean on `dev`);
+  storage.py/history_manager.py/manager.py were just touched by the rename —
+  rebase Phase 3/4 edits onto kiln_* names.
 - Chat-history migration (Phase 4.1) needs a one-time import path for existing
   in-.blend history.
 

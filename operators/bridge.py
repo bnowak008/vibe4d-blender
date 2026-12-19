@@ -15,9 +15,9 @@ from ..api.bridge import bridge_server
 from ..utils.logger import logger
 
 
-class VIBE4D_OT_start_bridge(Operator):
+class KILN_OT_start_bridge(Operator):
     """Start the Chainlit bridge server."""
-    bl_idname = "vibe4d.start_bridge"
+    bl_idname = "kiln.start_bridge"
     bl_label = "Start Chainlit Bridge"
     bl_description = "Start the bridge server for Chainlit communication"
     bl_options = {'REGISTER'}
@@ -83,9 +83,9 @@ class VIBE4D_OT_start_bridge(Operator):
             return {'CANCELLED'}
 
 
-class VIBE4D_OT_stop_bridge(Operator):
+class KILN_OT_stop_bridge(Operator):
     """Stop the Chainlit bridge server."""
-    bl_idname = "vibe4d.stop_bridge"
+    bl_idname = "kiln.stop_bridge"
     bl_label = "Stop Chainlit Bridge"
     bl_description = "Stop the bridge server"
     bl_options = {'REGISTER'}
@@ -106,10 +106,10 @@ class VIBE4D_OT_stop_bridge(Operator):
             return {'CANCELLED'}
 
 
-class VIBE4D_OT_launch_chainlit(Operator):
+class KILN_OT_launch_chainlit(Operator):
     """Launch Chainlit UI and open browser."""
-    bl_idname = "vibe4d.launch_chainlit"
-    bl_label = "Open Vibe4D AI Assistant"
+    bl_idname = "kiln.launch_chainlit"
+    bl_label = "Open Kiln AI Assistant"
     bl_description = "Start bridge server, launch Chainlit UI, and open browser"
     bl_options = {'REGISTER'}
 
@@ -129,7 +129,7 @@ class VIBE4D_OT_launch_chainlit(Operator):
             # Resolve __file__ first to follow symlinks (for development installs)
             # __file__ = operators/bridge.py
             # parent = operators/
-            # parent.parent = vibe4d/ (addon root) or repo root if symlinked
+            # parent.parent = kiln/ (addon root) or repo root if symlinked
             file_path = Path(__file__).resolve()
             
             # Repository root (when symlinked, this is the actual repo)
@@ -413,9 +413,9 @@ class VIBE4D_OT_launch_chainlit(Operator):
 
 
 classes = [
-    VIBE4D_OT_start_bridge,
-    VIBE4D_OT_stop_bridge,
-    VIBE4D_OT_launch_chainlit,
+    KILN_OT_start_bridge,
+    KILN_OT_stop_bridge,
+    KILN_OT_launch_chainlit,
 ]
 
 

@@ -408,7 +408,7 @@ class UIManager:
             try:
                 context = bpy.context
                 from ...utils.history_manager import history_manager
-                current_chat_id = getattr(context.scene, 'vibe4d_current_chat_id', '')
+                current_chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
                 if current_chat_id:
                     history_manager.clear_unsent_text(context, current_chat_id)
             except Exception as e:
@@ -464,7 +464,7 @@ class UIManager:
 
             context = bpy.context
             
-            current_chat_id = getattr(context.scene, 'vibe4d_current_chat_id', '')
+            current_chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
             logger.info(f"🚀 Starting API generation for chat_id='{current_chat_id}' in scene '{context.scene.name if context.scene else 'None'}'")
 
             api_key = secure_storage.load_openrouter_api_key()
@@ -475,7 +475,7 @@ class UIManager:
 
             enhanced_openrouter_client.set_api_key(api_key)
 
-            selected_model = getattr(context.scene, 'vibe4d_model', 'gpt-4o-mini')
+            selected_model = getattr(context.scene, 'kiln_model', 'gpt-4o-mini')
 
             logger.info(f"Using model: {selected_model}")
 
@@ -961,8 +961,8 @@ class UIManager:
                     usage = response.usage_info
                     current = usage.get('current_usage', 0)
                     limit = usage.get('limit', 0)
-                    context.window_manager.vibe4d_current_usage = current
-                    context.window_manager.vibe4d_usage_limit = limit
+                    context.window_manager.kiln_current_usage = current
+                    context.window_manager.kiln_usage_limit = limit
                     logger.debug(f"Updated usage info: {current}/{limit}")
 
                 self._reset_generation_state()
@@ -1533,7 +1533,7 @@ class UIManager:
             try:
                 context = bpy.context
                 from ...utils.history_manager import history_manager
-                current_chat_id = getattr(context.scene, 'vibe4d_current_chat_id', '')
+                current_chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
                 if current_chat_id:
                     history_manager.clear_unsent_text(context, current_chat_id)
             except Exception as e:
@@ -1595,12 +1595,12 @@ class UIManager:
 
             try:
                 context = bpy.context
-                context.scene.vibe4d_output_content = ""
-                context.scene.vibe4d_final_code = ""
-                context.scene.vibe4d_guide_content = ""
-                context.scene.vibe4d_last_error = ""
-                context.scene.vibe4d_console_output = ""
-                context.scene.vibe4d_is_generating = False
+                context.scene.kiln_output_content = ""
+                context.scene.kiln_final_code = ""
+                context.scene.kiln_guide_content = ""
+                context.scene.kiln_last_error = ""
+                context.scene.kiln_console_output = ""
+                context.scene.kiln_is_generating = False
                 logger.info("Cleared scene-level chat state")
             except Exception as e:
                 logger.error(f"Error clearing scene state: {e}")
@@ -1641,7 +1641,7 @@ class UIManager:
 
             internal_model = model_mapping.get(selected_model, selected_model.lower().replace(" ", "-"))
 
-            context.scene.vibe4d_model = internal_model
+            context.scene.kiln_model = internal_model
 
             logger.info(f"Updated unified model to: {internal_model}")
 
@@ -1710,7 +1710,7 @@ class UIManager:
                 logger.info(f"UI enforcement timer started with {self.performance_config.timer_interval}s interval")
 
             try:
-                bpy.ops.vibe4d.ui_modal_handler('INVOKE_DEFAULT')
+                bpy.ops.kiln.ui_modal_handler('INVOKE_DEFAULT')
                 logger.info("Modal handler started")
             except Exception as e:
                 logger.warning(f"Failed to start modal handler: {e}")
@@ -2182,7 +2182,7 @@ class UIManager:
         """Clean up UI state when target area is closed externally."""
         try:
 
-            bpy.context.window_manager.vibe4d_ui_was_active = False
+            bpy.context.window_manager.kiln_ui_was_active = False
 
         except Exception as e:
             logger.debug(f"Could not clear UI state tracking: {e}")
@@ -3085,7 +3085,7 @@ class UIManager:
         try:
             context = bpy.context
             from ...utils.history_manager import history_manager
-            current_chat_id = getattr(context.scene, 'vibe4d_current_chat_id', '')
+            current_chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
             if current_chat_id:
                 current_text = self.factory.get_send_text() if self.factory else ""
                 history_manager.save_unsent_text(context, current_chat_id, current_text)
@@ -3098,7 +3098,7 @@ class UIManager:
         try:
             context = bpy.context
             from ...utils.history_manager import history_manager
-            current_chat_id = getattr(context.scene, 'vibe4d_current_chat_id', '')
+            current_chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
             if current_chat_id:
                 history_manager.restore_unsent_text(context, current_chat_id)
                 logger.debug(f"Restored unsent text after UI change for chat: {current_chat_id}")
@@ -3297,12 +3297,12 @@ class UIManager:
         try:
             import bpy
             # Store current chat ID and view state
-            current_chat_id = getattr(context.scene, 'vibe4d_current_chat_id', '')
+            current_chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
             current_view = self.factory.current_view.value if hasattr(self.factory, 'current_view') else 'main'
             
             # Store in scene properties for persistence
-            context.scene.vibe4d_ui_state_chat_id = current_chat_id
-            context.scene.vibe4d_ui_state_view = current_view
+            context.scene.kiln_ui_state_chat_id = current_chat_id
+            context.scene.kiln_ui_state_view = current_view
             
             logger.debug(f"Saved UI state: chat_id='{current_chat_id}', view='{current_view}'")
             return True
@@ -3315,11 +3315,11 @@ class UIManager:
         try:
             import bpy
             # Restore chat ID if it was saved
-            saved_chat_id = getattr(context.scene, 'vibe4d_ui_state_chat_id', '')
-            saved_view = getattr(context.scene, 'vibe4d_ui_state_view', 'main')
+            saved_chat_id = getattr(context.scene, 'kiln_ui_state_chat_id', '')
+            saved_view = getattr(context.scene, 'kiln_ui_state_view', 'main')
             
             if saved_chat_id:
-                context.scene.vibe4d_current_chat_id = saved_chat_id
+                context.scene.kiln_current_chat_id = saved_chat_id
                 logger.debug(f"Restored UI state: chat_id='{saved_chat_id}', view='{saved_view}'")
                 return True
             

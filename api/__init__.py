@@ -1,6 +1,6 @@
 
 """
-API package for Vibe4D addon.
+API package for Kiln addon.
 
 Provides OpenRouter API client and tool exports for AI interactions.
 """

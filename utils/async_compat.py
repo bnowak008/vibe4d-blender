@@ -32,7 +32,7 @@ def init_async_system():
         return  # Already initialized
     
     _main_thread_id = threading.get_ident()
-    _executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="vibe4d_async")
+    _executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="kiln_async")
     
     # Create new event loop for async operations
     _async_loop = asyncio.new_event_loop()
@@ -42,7 +42,7 @@ def init_async_system():
         asyncio.set_event_loop(_async_loop)
         _async_loop.run_forever()
     
-    _loop_thread = threading.Thread(target=run_loop, daemon=True, name="vibe4d_async_loop")
+    _loop_thread = threading.Thread(target=run_loop, daemon=True, name="kiln_async_loop")
     _loop_thread.start()
     
     logger.info("Async compatibility system initialized")

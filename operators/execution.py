@@ -2,8 +2,8 @@ import bpy
 from bpy.types import Operator
 
 
-class VIBE4D_OT_accept_execution(Operator):
-    bl_idname = "vibe4d.accept_execution"
+class KILN_OT_accept_execution(Operator):
+    bl_idname = "kiln.accept_execution"
     bl_label = "Accept Execution"
     bl_description = "Accept the executed code and keep changes"
     bl_options = {'REGISTER', 'UNDO'}
@@ -13,8 +13,8 @@ class VIBE4D_OT_accept_execution(Operator):
         return {'CANCELLED'}
 
 
-class VIBE4D_OT_reject_execution(Operator):
-    bl_idname = "vibe4d.reject_execution"
+class KILN_OT_reject_execution(Operator):
+    bl_idname = "kiln.reject_execution"
     bl_label = "Reject Execution"
     bl_description = "Reject the executed code and undo changes"
     bl_options = {'REGISTER', 'UNDO'}
@@ -25,6 +25,6 @@ class VIBE4D_OT_reject_execution(Operator):
 
 
 classes = [
-    VIBE4D_OT_accept_execution,
-    VIBE4D_OT_reject_execution,
+    KILN_OT_accept_execution,
+    KILN_OT_reject_execution,
 ]

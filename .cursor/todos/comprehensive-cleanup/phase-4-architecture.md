@@ -22,7 +22,7 @@ Refactor large modules, reduce code duplication, and improve performance. This i
 **Suggested Extraction Plan:**
 
 #### Step 1: Extract API Handler
-- [ ] Create `/home/bnowak/repos/vibe4d-blender/ui/advanced/api_handler.py`
+- [ ] Create `/home/bnowak/repos/kiln-blender/ui/advanced/api_handler.py`
 - [ ] Move API request/response handling (approx lines 442-1210)
 - [ ] Classes/methods to extract:
   - `_start_api_request()`
@@ -34,7 +34,7 @@ Refactor large modules, reduce code duplication, and improve performance. This i
 - [ ] Test API calls
 
 #### Step 2: Extract Conversation Tracker
-- [ ] Create `/home/bnowak/repos/vibe4d-blender/ui/advanced/conversation_tracker.py`
+- [ ] Create `/home/bnowak/repos/kiln-blender/ui/advanced/conversation_tracker.py`
 - [ ] Move history management (approx lines 1270-1436)
 - [ ] Classes/methods to extract:
   - `_save_conversation_to_history()`
@@ -44,7 +44,7 @@ Refactor large modules, reduce code duplication, and improve performance. This i
 - [ ] Test history saving
 
 #### Step 3: Extract Tool Call Handler
-- [ ] Create `/home/bnowak/repos/vibe4d-blender/ui/advanced/tool_call_handler.py`
+- [ ] Create `/home/bnowak/repos/kiln-blender/ui/advanced/tool_call_handler.py`
 - [ ] Move tool execution (approx lines 2694-2909)
 - [ ] Classes/methods to extract:
   - `_handle_tool_call()`
@@ -54,13 +54,13 @@ Refactor large modules, reduce code duplication, and improve performance. This i
 - [ ] Test tool calls
 
 #### Step 4: Extract Render Progress Manager
-- [ ] Create `/home/bnowak/repos/vibe4d-blender/ui/advanced/render_progress.py`
+- [ ] Create `/home/bnowak/repos/kiln-blender/ui/advanced/render_progress.py`
 - [ ] Move render progress UI (approx lines 3052-3237)
 - [ ] Update imports
 - [ ] Test render progress display
 
 #### Step 5: Extract Event Handler
-- [ ] Create `/home/bnowak/repos/vibe4d-blender/ui/advanced/event_handler.py`
+- [ ] Create `/home/bnowak/repos/kiln-blender/ui/advanced/event_handler.py`
 - [ ] Move mouse/keyboard event handling (approx lines 2218-2418)
 - [ ] Update imports
 - [ ] Test UI interactions
@@ -74,7 +74,7 @@ Refactor large modules, reduce code duplication, and improve performance. This i
 **Suggested Extraction:**
 
 #### Step 1: Extract Markdown Parser
-- [ ] Create `/home/bnowak/repos/vibe4d-blender/ui/advanced/components/markdown_parser.py`
+- [ ] Create `/home/bnowak/repos/kiln-blender/ui/advanced/components/markdown_parser.py`
 - [ ] Move parsing logic
 - [ ] Keep rendering in original file
 - [ ] Test markdown rendering
@@ -139,7 +139,7 @@ Refactor large modules, reduce code duplication, and improve performance. This i
 ## 4.3 Performance Optimizations
 
 ### Task 4.3.1: Optimize executor snapshot/rollback
-- [ ] Review `/home/bnowak/repos/vibe4d-blender/engine/executor.py`
+- [ ] Review `/home/bnowak/repos/kiln-blender/engine/executor.py`
 - [ ] Lines 260-496: Currently copies all objects
 - [ ] Consider optimizations:
   - Incremental snapshots (only track changed objects)
@@ -151,7 +151,7 @@ Refactor large modules, reduce code duplication, and improve performance. This i
 ---
 
 ### Task 4.3.2: Implement UI update throttling
-- [ ] Review `/home/bnowak/repos/vibe4d-blender/ui/advanced/manager.py`
+- [ ] Review `/home/bnowak/repos/kiln-blender/ui/advanced/manager.py`
 - [ ] Lines 793-795: `tag_redraw()` called frequently
 - [ ] Implement debouncing:
   ```python

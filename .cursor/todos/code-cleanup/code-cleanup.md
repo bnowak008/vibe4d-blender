@@ -1,7 +1,7 @@
 # Code Cleanup & Refactoring Todo List
 
 ## Description
-This todo category addresses critical code quality issues, dead code removal, security vulnerabilities, and architectural improvements identified through a comprehensive deep analysis of the Vibe4D Blender addon codebase. The cleanup efforts target technical debt, redundant implementations, security gaps, and code organization problems that prevent the addon from reaching world-class quality.
+This todo category addresses critical code quality issues, dead code removal, security vulnerabilities, and architectural improvements identified through a comprehensive deep analysis of the Kiln Blender addon codebase. The cleanup efforts target technical debt, redundant implementations, security gaps, and code organization problems that prevent the addon from reaching world-class quality.
 
 **Key Areas of Focus:**
 - Dead/unused code removal (WASM, GPU accelerator, ML cache modules)

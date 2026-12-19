@@ -1,11 +1,11 @@
 #!/bin/bash
-# Development script to clean config and reinstall Vibe4D addon
+# Development script to clean config and reinstall Kiln addon
 # Usage: ./dev_clean_install.sh [--reinstall] [--blender-version VERSION]
 
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CONFIG_DIR="$HOME/.config/blender/vibe4d"
+CONFIG_DIR="$HOME/.config/blender/kiln"
 REINSTALL=false
 BLENDER_VERSION=""
 
@@ -37,7 +37,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-echo "🧹 Cleaning Vibe4D config directory..."
+echo "🧹 Cleaning Kiln config directory..."
 if [ -d "$CONFIG_DIR" ]; then
     rm -rf "$CONFIG_DIR"
     echo "   ✅ Removed: $CONFIG_DIR"
@@ -53,7 +53,7 @@ if [ "$REINSTALL" = true ]; then
     BLENDER_CONFIG="$HOME/.config/blender"
     
     if [ -n "$BLENDER_VERSION" ]; then
-        ADDON_DIR="$BLENDER_CONFIG/$BLENDER_VERSION/scripts/addons/vibe4d"
+        ADDON_DIR="$BLENDER_CONFIG/$BLENDER_VERSION/scripts/addons/kiln"
     else
         # Find latest Blender version
         LATEST_VERSION=$(ls -1 "$BLENDER_CONFIG" 2>/dev/null | grep -E '^[0-9]+\.[0-9]+$' | sort -V | tail -1)
@@ -62,7 +62,7 @@ if [ "$REINSTALL" = true ]; then
             echo "   💡 Try specifying --blender-version (e.g., 4.5)"
             exit 1
         fi
-        ADDON_DIR="$BLENDER_CONFIG/$LATEST_VERSION/scripts/addons/vibe4d"
+        ADDON_DIR="$BLENDER_CONFIG/$LATEST_VERSION/scripts/addons/kiln"
         echo "   📍 Using Blender version: $LATEST_VERSION"
     fi
     
@@ -84,7 +84,7 @@ if [ "$REINSTALL" = true ]; then
     echo "   📝 Next steps:"
     echo "      1. Open Blender"
     echo "      2. Edit > Preferences > Add-ons"
-    echo "      3. Enable 'Vibe4D' addon (if not already enabled)"
+    echo "      3. Enable 'Kiln' addon (if not already enabled)"
     echo "      4. Reload addon if needed (disable then enable)"
 else
     echo ""

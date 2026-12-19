@@ -1,5 +1,5 @@
 """
-Render result manager for Vibe4D addon.
+Render result manager for Kiln addon.
 
 Provides comprehensive render result access using Blender 4.4 API methods.
 Handles both synchronous and asynchronous render operations with proper callbacks.

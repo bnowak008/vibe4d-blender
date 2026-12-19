@@ -1,5 +1,5 @@
 """
-Keymap management for Vibe4D addon.
+Keymap management for Kiln addon.
 
 Handles registration of keyboard shortcuts.
 """
@@ -30,7 +30,7 @@ class KeymapManager :
 
             km =kc .keymaps .new (name ="3D View",space_type ='VIEW_3D')
             kmi =km .keymap_items .new (
-            "vibe4d.fast_prompt",
+            "kiln.fast_prompt",
             type ='SPACE',
             value ='PRESS',
             ctrl =True 
@@ -40,7 +40,7 @@ class KeymapManager :
 
 
             kmi2 =km .keymap_items .new (
-            "vibe4d.fast_prompt",
+            "kiln.fast_prompt",
             type ='SPACE',
             value ='PRESS',
             shift =True 
@@ -51,7 +51,7 @@ class KeymapManager :
             # Additional accessibility shortcuts
             # Ctrl+Shift+N: New chat
             kmi_new_chat = km.keymap_items.new(
-                "vibe4d.start_new_chat",
+                "kiln.start_new_chat",
                 type='N',
                 value='PRESS',
                 ctrl=True,
@@ -63,7 +63,7 @@ class KeymapManager :
             
             # Escape: Stop generation
             kmi_stop = km.keymap_items.new(
-                "vibe4d.stop_generation",
+                "kiln.stop_generation",
                 type='ESC',
                 value='PRESS'
             )

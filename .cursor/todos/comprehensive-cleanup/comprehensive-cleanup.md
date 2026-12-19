@@ -1,7 +1,7 @@
 # Comprehensive Cleanup & Optimization Todo
 
 ## Description
-This todo documents a thorough analysis of the Vibe4D Blender addon codebase conducted on January 28, 2026. It identifies critical bugs, dead code, performance issues, and architectural improvements needed to reach production quality.
+This todo documents a thorough analysis of the Kiln Blender addon codebase conducted on January 28, 2026. It identifies critical bugs, dead code, performance issues, and architectural improvements needed to reach production quality.
 
 **Analysis Summary:**
 - 5 completely unused modules (3,800+ lines of dead code)
@@ -102,13 +102,13 @@ These files have NO imports anywhere in the codebase and can be safely deleted.
 ### 2.2 Legacy/Obsolete Files
 
 - [ ] **Remove or migrate `api/client.py`** (267 lines)
-  - Legacy Emalak AI API client (`https://api.emalakai.com`)
+  - Legacy the upstream vendor API client (`(URL removed in de-brand)`)
   - Only used in `no_connection_view.py` for license verification
   - Project has migrated to OpenRouter
   - **Action:** Update `no_connection_view.py` to use different connectivity check, then delete
 
 - [ ] **Remove or deprecate `api/websocket_client.py`** (968 lines)
-  - Legacy WebSocket client for Emalak AI
+  - Legacy WebSocket client for the upstream vendor
   - Replaced by `enhanced_openrouter_client.py`
   - Only `StreamingResponse` class imported by enhanced client
   - **Action:** Extract `StreamingResponse` to enhanced client, then delete file
@@ -265,7 +265,7 @@ These files have NO imports anywhere in the codebase and can be safely deleted.
 ### Files to MIGRATE then DELETE
 | File | Lines | Migration Target |
 |------|-------|------------------|
-| `api/client.py` | 267 | Remove Emalak API dependency |
+| `api/client.py` | 267 | Remove upstream API dependency |
 | `api/websocket_client.py` | 968 | Extract StreamingResponse only |
 
 ### Files Requiring FIXES

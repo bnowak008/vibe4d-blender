@@ -494,12 +494,12 @@ class SettingsView(BaseView):
             from ....utils.instructions_manager import instruction_manager
             from ....utils.storage import secure_storage
 
-            current_instruction_in_scene = getattr(context.scene, 'vibe4d_custom_instruction', '')
+            current_instruction_in_scene = getattr(context.scene, 'kiln_custom_instruction', '')
 
             if not current_instruction_in_scene:
                 saved_instruction = secure_storage.load_custom_instruction()
                 if saved_instruction:
-                    context.scene.vibe4d_custom_instruction = str(saved_instruction)
+                    context.scene.kiln_custom_instruction = str(saved_instruction)
                     logger.info(
                         f"Loaded custom instruction from storage for settings view: {len(saved_instruction)} characters")
                 else:
@@ -670,7 +670,7 @@ class SettingsView(BaseView):
         instruction_container.corner_radius = get_container_radius()
         components['instruction_container'] = instruction_container
 
-        current_instruction = getattr(context.scene, 'vibe4d_custom_instruction', '')
+        current_instruction = getattr(context.scene, 'kiln_custom_instruction', '')
 
         instruction_current_y = current_y - get_container_internal_padding()
         instruction_input_height = instruction_container_height - (get_container_internal_padding() * 2)
@@ -698,43 +698,6 @@ class SettingsView(BaseView):
         components['instruction_input'] = instruction_input
 
         current_y = adjustCurrectY(current_y, instruction_container_height, get_big_spacing())
-
-        links_section_title = Label("Vibe4D links", get_left_margin(), current_y, get_plan_label_width(),
-                                    get_label_height())
-        links_section_title.style = get_themed_style("title")
-        links_section_title.style.font_size = get_font_size()
-        links_section_title.set_text_align("left")
-        components['links_section_title'] = links_section_title
-
-        current_y = adjustCurrectY(current_y, get_label_height(), get_small_spacing())
-
-        links = [
-            ("Website ↗", self._handle_open_website),
-            ("Twitter (X) ↗", self._handle_open_twitter),
-            ("Discord ↗", self._handle_open_discord)
-        ]
-
-        for i, (link_text, handler) in enumerate(links):
-            link_label = Label(link_text, get_left_margin(), current_y, get_link_label_width(),
-                               get_small_label_height())
-            link_label.style = get_themed_style("label")
-            link_label.style.text_color = get_theme_color('text_muted')
-            link_label.style.font_size = get_font_size()
-            link_label.set_text_align("left")
-            link_label.add_text_segment(
-                0, len(link_text),
-                hover_style_name="link_hover",
-                clickable=True,
-                hoverable=True,
-                on_click=handler,
-                on_hover_start=self._handle_link_hover_start,
-                on_hover_end=self._handle_link_hover_end
-            )
-            link_label.add_highlight_style("link_hover",
-                                           background_color=TRANSPARENT_COLOR,
-                                           text_color=get_theme_color('text_selected'))
-            components[f'link_{i}'] = link_label
-            current_y = adjustCurrectY(current_y, get_small_label_height(), get_link_spacing())
 
         self.components = components
         self.layouts = layouts
@@ -848,17 +811,6 @@ class SettingsView(BaseView):
 
         current_y = adjustCurrectY(current_y, instruction_container_height, get_big_spacing())
 
-        if 'links_section_title' in self.components:
-            self.components['links_section_title'].set_position(get_left_margin(), current_y)
-            self.components['links_section_title'].set_size(get_plan_label_width(), get_label_height())
-
-        current_y = adjustCurrectY(current_y, get_label_height(), get_small_spacing())
-
-        for i in range(4):
-            if f'link_{i}' in self.components:
-                self.components[f'link_{i}'].set_position(get_left_margin(), current_y)
-                current_y = adjustCurrectY(current_y, get_small_label_height(), get_link_spacing())
-
     def _handle_go_back(self):
         """Handle go back button click - return to main view."""
         if self.callbacks.get('on_go_back'):
@@ -950,35 +902,13 @@ class SettingsView(BaseView):
         try:
             context = bpy.context
 
-            context.scene.vibe4d_custom_instruction = new_text
+            context.scene.kiln_custom_instruction = new_text
 
             from ....utils.instructions_manager import instruction_manager
             instruction_manager.force_save_instruction(context)
 
         except Exception as e:
             logger.error(f"Error handling instruction text change: {e}")
-
-    def _handle_open_website(self, segment):
-        """Handle website link click."""
-        try:
-            bpy.ops.vibe4d.open_website()
-        except Exception as e:
-            logger.error(f"Error opening website: {e}")
-
-    def _handle_open_discord(self, segment):
-        """Handle Discord link click."""
-        try:
-            bpy.ops.vibe4d.open_discord()
-        except Exception as e:
-            logger.error(f"Error opening Discord: {e}")
-
-    def _handle_open_twitter(self, segment):
-        """Handle Twitter link click."""
-        try:
-            import webbrowser
-            webbrowser.open("https://x.com/thevibe4d")
-        except Exception as e:
-            logger.error(f"Error opening Twitter: {e}")
 
     def _handle_link_hover_start(self, segment):
         """Handle link hover start - could add additional effects."""

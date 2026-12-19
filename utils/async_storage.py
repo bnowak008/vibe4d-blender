@@ -752,7 +752,7 @@ def get_async_storage(config: Optional[StorageConfig] = None) -> AsyncStorage:
                 if config is None:
                     # Default configuration
                     config = StorageConfig(
-                        base_path=str(Path.home() / ".config" / "blender" / "vibe4d" / "async_storage")
+                        base_path=str(Path.home() / ".config" / "blender" / "kiln" / "async_storage")
                     )
                 _storage_instance = AsyncStorage(config)
     

@@ -13,7 +13,7 @@ These issues will cause import errors or runtime failures and must be fixed imme
 
 ### Task 1.1.1: Delete `utils/performance_autotuner.py`
 - [ ] Verify no imports exist in codebase (confirmed: zero found)
-- [ ] Delete `/home/bnowak/repos/vibe4d-blender/utils/performance_autotuner.py`
+- [ ] Delete `/home/bnowak/repos/kiln-blender/utils/performance_autotuner.py`
 - [ ] Verify addon still loads in Blender
 
 **File Details:**
@@ -26,7 +26,7 @@ These issues will cause import errors or runtime failures and must be fixed imme
 
 ### Task 1.1.2: Delete `utils/async_storage.py`
 - [ ] Verify no imports exist in codebase (confirmed: zero found)
-- [ ] Delete `/home/bnowak/repos/vibe4d-blender/utils/async_storage.py`
+- [ ] Delete `/home/bnowak/repos/kiln-blender/utils/async_storage.py`
 - [ ] Verify addon still loads in Blender
 
 **File Details:**
@@ -39,7 +39,7 @@ These issues will cause import errors or runtime failures and must be fixed imme
 
 ### Task 1.1.3: Delete `utils/error_recovery.py`
 - [ ] Verify no imports exist in codebase (confirmed: zero found)
-- [ ] Delete `/home/bnowak/repos/vibe4d-blender/utils/error_recovery.py`
+- [ ] Delete `/home/bnowak/repos/kiln-blender/utils/error_recovery.py`
 - [ ] Verify addon still loads in Blender
 
 **File Details:**
@@ -53,7 +53,7 @@ These issues will cause import errors or runtime failures and must be fixed imme
 ## 1.2 Critical Bugs
 
 ### Task 1.2.1: Fix `utils/async_compat.py` - Invalid API usage
-- [ ] Open `/home/bnowak/repos/vibe4d-blender/utils/async_compat.py`
+- [ ] Open `/home/bnowak/repos/kiln-blender/utils/async_compat.py`
 - [ ] Add `import time` at top of file
 - [ ] Line 156: Change `asyncio.get_event_loop().time()` to `time.time()`
 - [ ] Line 159: Change `asyncio.get_event_loop().time()` to `time.time()`
@@ -74,7 +74,7 @@ if timeout and (time.time() - start_time) > timeout:
 ---
 
 ### Task 1.2.2: Fix `api/streaming_parser.py` - Missing import
-- [ ] Open `/home/bnowak/repos/vibe4d-blender/api/streaming_parser.py`
+- [ ] Open `/home/bnowak/repos/kiln-blender/api/streaming_parser.py`
 - [ ] Add `import time` at top of file
 - [ ] Verify line 360 `time.time()` now works
 

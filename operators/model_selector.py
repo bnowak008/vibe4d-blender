@@ -83,9 +83,9 @@ def fetch_models_background():
     thread.start()
 
 
-class VIBE4D_OT_SelectModel(bpy.types.Operator):
+class KILN_OT_SelectModel(bpy.types.Operator):
     """Select AI model from available models"""
-    bl_idname = "vibe4d.select_model"
+    bl_idname = "kiln.select_model"
     bl_label = "Select Model"
     bl_property = "model"
     bl_options = {'REGISTER', 'INTERNAL'}
@@ -97,7 +97,7 @@ class VIBE4D_OT_SelectModel(bpy.types.Operator):
     )
     
     def execute(self, context):
-        context.scene.vibe4d_model = self.model
+        context.scene.kiln_model = self.model
         
         from ..utils.settings_manager import settings_manager
         settings_manager.save_settings(context)
@@ -127,9 +127,9 @@ class VIBE4D_OT_SelectModel(bpy.types.Operator):
         return {'FINISHED'}
 
 
-class VIBE4D_OT_RefreshModels(bpy.types.Operator):
+class KILN_OT_RefreshModels(bpy.types.Operator):
     """Refresh the list of available models from OpenRouter"""
-    bl_idname = "vibe4d.refresh_models"
+    bl_idname = "kiln.refresh_models"
     bl_label = "Refresh Models"
     bl_options = {'REGISTER', 'INTERNAL'}
     
@@ -142,6 +142,6 @@ class VIBE4D_OT_RefreshModels(bpy.types.Operator):
 
 
 classes = [
-    VIBE4D_OT_SelectModel,
-    VIBE4D_OT_RefreshModels,
+    KILN_OT_SelectModel,
+    KILN_OT_RefreshModels,
 ]

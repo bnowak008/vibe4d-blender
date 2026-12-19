@@ -1,5 +1,5 @@
 """
-Debug console for Vibe4D.
+Debug console for Kiln.
 
 Shows the last N log lines captured by utils.log_buffer and supports copying
 to clipboard for easy sharing. Includes preset filters for errors, API issues, etc.
@@ -40,10 +40,10 @@ def _get_log_lines(max_lines: int, filter_text: str, preset: str) -> list:
         return [f"[ERROR] Failed to read log buffer: {e}"]
 
 
-class VIBE4D_OT_copy_debug_console(Operator):
-    bl_idname = "vibe4d.copy_debug_console"
+class KILN_OT_copy_debug_console(Operator):
+    bl_idname = "kiln.copy_debug_console"
     bl_label = "Copy Debug Logs"
-    bl_description = "Copy recent Vibe4D logs to clipboard"
+    bl_description = "Copy recent Kiln logs to clipboard"
     bl_options = {"REGISTER"}
 
     max_lines: IntProperty(name="Lines", default=200, min=10, max=2000)
@@ -56,8 +56,8 @@ class VIBE4D_OT_copy_debug_console(Operator):
         return {"FINISHED"}
 
 
-class VIBE4D_OT_clear_debug_console(Operator):
-    bl_idname = "vibe4d.clear_debug_console"
+class KILN_OT_clear_debug_console(Operator):
+    bl_idname = "kiln.clear_debug_console"
     bl_label = "Clear Debug Logs"
     bl_description = "Clear all captured log messages"
     bl_options = {"REGISTER"}
@@ -72,23 +72,23 @@ class VIBE4D_OT_clear_debug_console(Operator):
         return {"FINISHED"}
 
 
-class VIBE4D_OT_show_debug_console(Operator):
+class KILN_OT_show_debug_console(Operator):
     """Toggle the debug console panel visibility."""
-    bl_idname = "vibe4d.show_debug_console"
+    bl_idname = "kiln.show_debug_console"
     bl_label = "Toggle Debug Console"
-    bl_description = "Show/hide the Vibe4D debug console panel in the sidebar"
+    bl_description = "Show/hide the Kiln debug console panel in the sidebar"
     bl_options = {"REGISTER"}
 
     def execute(self, context):
         # Toggle the debug panel visibility
         wm = context.window_manager
-        wm.vibe4d_debug_panel_visible = not getattr(wm, 'vibe4d_debug_panel_visible', False)
+        wm.kiln_debug_panel_visible = not getattr(wm, 'kiln_debug_panel_visible', False)
         
         # Force redraw
         for area in context.screen.areas:
             area.tag_redraw()
         
-        if wm.vibe4d_debug_panel_visible:
+        if wm.kiln_debug_panel_visible:
             self.report({"INFO"}, "Debug console opened - check the N-panel sidebar (press N if hidden)")
         else:
             self.report({"INFO"}, "Debug console closed")
@@ -96,9 +96,9 @@ class VIBE4D_OT_show_debug_console(Operator):
         return {"FINISHED"}
 
 
-class VIBE4D_OT_refresh_debug_console(Operator):
+class KILN_OT_refresh_debug_console(Operator):
     """Refresh the debug console log display."""
-    bl_idname = "vibe4d.refresh_debug_console"
+    bl_idname = "kiln.refresh_debug_console"
     bl_label = "Refresh"
     bl_description = "Refresh the log display"
     bl_options = {"REGISTER"}
@@ -110,9 +110,9 @@ class VIBE4D_OT_refresh_debug_console(Operator):
         return {"FINISHED"}
 
 
-class VIBE4D_OT_open_debug_in_text_editor(Operator):
+class KILN_OT_open_debug_in_text_editor(Operator):
     """Open debug logs in Blender's Text Editor for easier viewing and copying."""
-    bl_idname = "vibe4d.open_debug_in_text_editor"
+    bl_idname = "kiln.open_debug_in_text_editor"
     bl_label = "Open in Text Editor"
     bl_description = "Open debug logs in Blender's Text Editor for easier viewing and copying"
     bl_options = {"REGISTER"}
@@ -121,13 +121,13 @@ class VIBE4D_OT_open_debug_in_text_editor(Operator):
         try:
             wm = context.window_manager
             log_text = _get_log_text(
-                wm.vibe4d_debug_max_lines,
-                wm.vibe4d_debug_filter,
-                wm.vibe4d_debug_preset
+                wm.kiln_debug_max_lines,
+                wm.kiln_debug_filter,
+                wm.kiln_debug_preset
             )
             
             # Create or get text block
-            text_name = "Vibe4D_Debug_Logs"
+            text_name = "Kiln_Debug_Logs"
             if text_name in bpy.data.texts:
                 text_block = bpy.data.texts[text_name]
                 text_block.clear()
@@ -154,9 +154,9 @@ class VIBE4D_OT_open_debug_in_text_editor(Operator):
         return {"FINISHED"}
 
 
-class VIBE4D_OT_copy_selected_debug_line(Operator):
+class KILN_OT_copy_selected_debug_line(Operator):
     """Copy a specific line from debug logs to clipboard."""
-    bl_idname = "vibe4d.copy_selected_debug_line"
+    bl_idname = "kiln.copy_selected_debug_line"
     bl_label = "Copy Line"
     bl_description = "Copy the selected line number to clipboard"
     bl_options = {"REGISTER"}
@@ -167,9 +167,9 @@ class VIBE4D_OT_copy_selected_debug_line(Operator):
         try:
             wm = context.window_manager
             lines = _get_log_lines(
-                wm.vibe4d_debug_max_lines,
-                wm.vibe4d_debug_filter,
-                wm.vibe4d_debug_preset
+                wm.kiln_debug_max_lines,
+                wm.kiln_debug_filter,
+                wm.kiln_debug_preset
             )
             
             if 0 <= self.line_number < len(lines):
@@ -184,19 +184,19 @@ class VIBE4D_OT_copy_selected_debug_line(Operator):
         return {"FINISHED"}
 
 
-class VIBE4D_PT_debug_console(Panel):
+class KILN_PT_debug_console(Panel):
     """Debug console panel in the sidebar."""
-    bl_label = "Vibe4D Debug"
-    bl_idname = "VIBE4D_PT_debug_console"
+    bl_label = "Kiln Debug"
+    bl_idname = "KILN_PT_debug_console"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
-    bl_category = "Vibe4D"
+    bl_category = "Kiln"
     bl_options = {'DEFAULT_CLOSED'}
 
     @classmethod
     def poll(cls, context):
         # Only show when explicitly enabled
-        return getattr(context.window_manager, 'vibe4d_debug_panel_visible', False)
+        return getattr(context.window_manager, 'kiln_debug_panel_visible', False)
 
     def draw(self, context):
         layout = self.layout
@@ -204,32 +204,32 @@ class VIBE4D_PT_debug_console(Panel):
 
         # Filter controls
         col = layout.column(align=True)
-        col.prop(wm, "vibe4d_debug_preset")
-        col.prop(wm, "vibe4d_debug_filter", text="Filter")
+        col.prop(wm, "kiln_debug_preset")
+        col.prop(wm, "kiln_debug_filter", text="Filter")
         
         row = layout.row(align=True)
-        row.prop(wm, "vibe4d_debug_max_lines")
-        row.operator("vibe4d.refresh_debug_console", text="", icon="FILE_REFRESH")
+        row.prop(wm, "kiln_debug_max_lines")
+        row.operator("kiln.refresh_debug_console", text="", icon="FILE_REFRESH")
 
         # Action buttons
         row = layout.row(align=True)
-        op = row.operator("vibe4d.copy_debug_console", text="Copy All", icon="COPYDOWN")
-        op.max_lines = wm.vibe4d_debug_max_lines
-        op.filter_text = wm.vibe4d_debug_filter
-        op.preset = wm.vibe4d_debug_preset
-        row.operator("vibe4d.clear_debug_console", text="Clear", icon="TRASH")
+        op = row.operator("kiln.copy_debug_console", text="Copy All", icon="COPYDOWN")
+        op.max_lines = wm.kiln_debug_max_lines
+        op.filter_text = wm.kiln_debug_filter
+        op.preset = wm.kiln_debug_preset
+        row.operator("kiln.clear_debug_console", text="Clear", icon="TRASH")
         
         # Open in Text Editor button
         row = layout.row()
-        row.operator("vibe4d.open_debug_in_text_editor", text="Open in Text Editor", icon="TEXT")
+        row.operator("kiln.open_debug_in_text_editor", text="Open in Text Editor", icon="TEXT")
 
         layout.separator()
 
         # Log display - show full text in a scrollable text area
         lines = _get_log_lines(
-            wm.vibe4d_debug_max_lines,
-            wm.vibe4d_debug_filter,
-            wm.vibe4d_debug_preset
+            wm.kiln_debug_max_lines,
+            wm.kiln_debug_filter,
+            wm.kiln_debug_preset
         )
 
         if not lines:
@@ -257,7 +257,7 @@ class VIBE4D_PT_debug_console(Panel):
                 # Line number (clickable to copy that line) - make it small and compact
                 line_num_row = row.row(align=True)
                 line_num_row.scale_x = 0.35
-                line_num_op = line_num_row.operator("vibe4d.copy_selected_debug_line", text=f"{actual_line_num + 1}", emboss=False)
+                line_num_op = line_num_row.operator("kiln.copy_selected_debug_line", text=f"{actual_line_num + 1}", emboss=False)
                 line_num_op.line_number = actual_line_num
                 
                 # Color-code by severity
@@ -294,25 +294,25 @@ class VIBE4D_PT_debug_console(Panel):
         
         # Close button
         layout.separator()
-        layout.operator("vibe4d.show_debug_console", text="Close Debug Panel", icon="X")
+        layout.operator("kiln.show_debug_console", text="Close Debug Panel", icon="X")
 
 
 def register_properties():
     """Register window manager properties for the debug panel."""
-    bpy.types.WindowManager.vibe4d_debug_panel_visible = BoolProperty(
+    bpy.types.WindowManager.kiln_debug_panel_visible = BoolProperty(
         name="Debug Panel Visible",
         default=False
     )
-    bpy.types.WindowManager.vibe4d_debug_preset = EnumProperty(
+    bpy.types.WindowManager.kiln_debug_preset = EnumProperty(
         name="Filter Preset",
         items=PRESET_ITEMS,
         default="errors"
     )
-    bpy.types.WindowManager.vibe4d_debug_filter = StringProperty(
+    bpy.types.WindowManager.kiln_debug_filter = StringProperty(
         name="Custom Filter",
         default=""
     )
-    bpy.types.WindowManager.vibe4d_debug_max_lines = IntProperty(
+    bpy.types.WindowManager.kiln_debug_max_lines = IntProperty(
         name="Max Lines",
         default=200,
         min=10,
@@ -322,24 +322,24 @@ def register_properties():
 
 def unregister_properties():
     """Unregister window manager properties."""
-    if hasattr(bpy.types.WindowManager, 'vibe4d_debug_panel_visible'):
-        del bpy.types.WindowManager.vibe4d_debug_panel_visible
-    if hasattr(bpy.types.WindowManager, 'vibe4d_debug_preset'):
-        del bpy.types.WindowManager.vibe4d_debug_preset
-    if hasattr(bpy.types.WindowManager, 'vibe4d_debug_filter'):
-        del bpy.types.WindowManager.vibe4d_debug_filter
-    if hasattr(bpy.types.WindowManager, 'vibe4d_debug_max_lines'):
-        del bpy.types.WindowManager.vibe4d_debug_max_lines
+    if hasattr(bpy.types.WindowManager, 'kiln_debug_panel_visible'):
+        del bpy.types.WindowManager.kiln_debug_panel_visible
+    if hasattr(bpy.types.WindowManager, 'kiln_debug_preset'):
+        del bpy.types.WindowManager.kiln_debug_preset
+    if hasattr(bpy.types.WindowManager, 'kiln_debug_filter'):
+        del bpy.types.WindowManager.kiln_debug_filter
+    if hasattr(bpy.types.WindowManager, 'kiln_debug_max_lines'):
+        del bpy.types.WindowManager.kiln_debug_max_lines
 
 
 classes = [
-    VIBE4D_OT_copy_debug_console,
-    VIBE4D_OT_clear_debug_console,
-    VIBE4D_OT_show_debug_console,
-    VIBE4D_OT_refresh_debug_console,
-    VIBE4D_OT_open_debug_in_text_editor,
-    VIBE4D_OT_copy_selected_debug_line,
-    VIBE4D_PT_debug_console,
+    KILN_OT_copy_debug_console,
+    KILN_OT_clear_debug_console,
+    KILN_OT_show_debug_console,
+    KILN_OT_refresh_debug_console,
+    KILN_OT_open_debug_in_text_editor,
+    KILN_OT_copy_selected_debug_line,
+    KILN_PT_debug_console,
 ]
 
 

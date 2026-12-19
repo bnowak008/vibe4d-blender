@@ -1,5 +1,5 @@
 """
-Settings manager for Vibe4D addon.
+Settings manager for Kiln addon.
 
 Handles global persistence of user preferences like model selections.
 """
@@ -29,7 +29,7 @@ class SettingsManager:
 
                 model = saved_settings.get("model", "gpt-5-mini")
 
-                context.scene.vibe4d_model = model
+                context.scene.kiln_model = model
 
             else:
                 logger.info("No saved settings found, using defaults")
@@ -46,7 +46,7 @@ class SettingsManager:
         """Save current settings to persistent storage."""
         try:
 
-            current_model = getattr(context.scene, 'vibe4d_model', 'gpt-5-mini')
+            current_model = getattr(context.scene, 'kiln_model', 'gpt-5-mini')
 
             settings_data = {
                 "agent_model": current_model,
@@ -86,7 +86,7 @@ class SettingsManager:
 
             secure_storage.clear_settings()
 
-            context.scene.vibe4d_model = "gpt-5-mini"
+            context.scene.kiln_model = "gpt-5-mini"
 
             logger.info("Global settings cleared and reset to defaults")
             return True

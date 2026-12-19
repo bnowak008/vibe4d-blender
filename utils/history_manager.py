@@ -1,5 +1,5 @@
 """
-Simplified History manager for Vibe4D addon.
+Simplified History manager for Kiln addon.
 
 Simple chat management: create new empty chats, store by ID, track current text input.
 """
@@ -33,7 +33,7 @@ class HistoryManager:
         """Save unsent text for a specific chat."""
         try:
             if not chat_id:
-                chat_id = getattr(context.scene, 'vibe4d_current_chat_id', '')
+                chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
 
             if not chat_id:
                 logger.debug("No chat ID available to save unsent text")
@@ -44,7 +44,7 @@ class HistoryManager:
 
             self._unsent_text_per_chat[chat_id] = text
 
-            context.scene.vibe4d_current_text_input = text
+            context.scene.kiln_current_text_input = text
 
             logger.debug(f"Saved unsent text for chat {chat_id}: '{text[:50]}...' ({len(text)} chars)")
 
@@ -55,14 +55,14 @@ class HistoryManager:
         """Restore unsent text for a specific chat."""
         try:
             if not chat_id:
-                chat_id = getattr(context.scene, 'vibe4d_current_chat_id', '')
+                chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
 
             if not chat_id:
                 logger.debug("No chat ID available to restore unsent text")
                 return
 
             saved_text = self._unsent_text_per_chat.get(chat_id, "")
-            context.scene.vibe4d_current_text_input = saved_text
+            context.scene.kiln_current_text_input = saved_text
 
             logger.debug(
                 f"Restored unsent text for chat {chat_id}: '{saved_text[:50]}...' ({len(saved_text)} chars)")
@@ -74,7 +74,7 @@ class HistoryManager:
         """Clear unsent text for a specific chat."""
         try:
             if not chat_id:
-                chat_id = getattr(context.scene, 'vibe4d_current_chat_id', '')
+                chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
 
             if not chat_id:
                 logger.debug("No chat ID available to clear unsent text")
@@ -83,7 +83,7 @@ class HistoryManager:
             if chat_id in self._unsent_text_per_chat:
                 del self._unsent_text_per_chat[chat_id]
 
-            context.scene.vibe4d_current_text_input = ""
+            context.scene.kiln_current_text_input = ""
 
             logger.debug(f"Cleared unsent text for chat {chat_id}")
 
@@ -96,15 +96,15 @@ class HistoryManager:
             scene_name = context.scene.name if context.scene else 'None'
             logger.info(f"🔍 Creating new chat for scene '{scene_name}'")
 
-            current_chat_id = getattr(context.scene, 'vibe4d_current_chat_id', '')
+            current_chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
             if current_chat_id:
                 self.save_unsent_text(context, current_chat_id)
 
             chat_id = f"chat_{int(datetime.now().timestamp() * 1000)}_{str(uuid.uuid4())[:8]}"
 
-            context.scene.vibe4d_current_chat_id = chat_id
+            context.scene.kiln_current_chat_id = chat_id
 
-            context.scene.vibe4d_current_text_input = ""
+            context.scene.kiln_current_text_input = ""
 
             self.clear_unsent_text(context, chat_id)
 
@@ -118,7 +118,7 @@ class HistoryManager:
     def get_current_chat_id(self, context) -> str:
         """Get current chat ID, or create one if none exists."""
         scene_name = context.scene.name if context.scene else 'None'
-        chat_id = getattr(context.scene, 'vibe4d_current_chat_id', '')
+        chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
 
         logger.debug(f"🔍 get_current_chat_id called for scene '{scene_name}', found chat_id: '{chat_id}'")
 
@@ -131,7 +131,7 @@ class HistoryManager:
                 chat_id = self.create_new_chat(context)
             else:
                 logger.debug(f"🔍 Found latest chat '{chat_id}', setting as current for scene '{scene_name}'")
-                context.scene.vibe4d_current_chat_id = chat_id
+                context.scene.kiln_current_chat_id = chat_id
 
                 self.restore_unsent_text(context, chat_id)
 
@@ -144,7 +144,7 @@ class HistoryManager:
         try:
             chat_id = self.get_current_chat_id(context)
 
-            chat_messages = context.scene.vibe4d_chat_messages
+            chat_messages = context.scene.kiln_chat_messages
             new_message = chat_messages.add()
             new_message.chat_id = chat_id
             new_message.role = role
@@ -188,7 +188,7 @@ class HistoryManager:
         try:
             chat_id = self.get_current_chat_id(context)
 
-            chat_messages = context.scene.vibe4d_chat_messages
+            chat_messages = context.scene.kiln_chat_messages
             new_message = chat_messages.add()
             new_message.chat_id = chat_id
             new_message.role = "error"
@@ -213,7 +213,7 @@ class HistoryManager:
                 logger.debug("No chat ID found - returning empty messages list")
                 return []
 
-            chat_messages = context.scene.vibe4d_chat_messages
+            chat_messages = context.scene.kiln_chat_messages
             
             logger.debug(f"🔍 get_chat_messages: Filtering {len(chat_messages)} total messages for chat_id='{chat_id}'")
 
@@ -286,7 +286,7 @@ class HistoryManager:
         """Get all chats for the current scene."""
         try:
             scene_name = context.scene.name if context.scene else 'None'
-            chat_messages = context.scene.vibe4d_chat_messages
+            chat_messages = context.scene.kiln_chat_messages
             chats = {}
 
             logger.debug(f"🔍 get_all_chats called for scene '{scene_name}', found {len(chat_messages)} total messages")
@@ -325,14 +325,14 @@ class HistoryManager:
     def save_current_text_input(self, context, text: str):
         """Save current unsent text input."""
         try:
-            context.scene.vibe4d_current_text_input = text
+            context.scene.kiln_current_text_input = text
         except Exception as e:
             logger.error(f"Failed to save text input: {str(e)}")
 
     def get_current_text_input(self, context) -> str:
         """Get current unsent text input."""
         try:
-            return getattr(context.scene, 'vibe4d_current_text_input', '')
+            return getattr(context.scene, 'kiln_current_text_input', '')
         except Exception as e:
             logger.error(f"Failed to get text input: {str(e)}")
             return ""
@@ -341,7 +341,7 @@ class HistoryManager:
         """Switch to a specific chat, saving current unsent text and restoring target chat's unsent text."""
         try:
             scene_name = context.scene.name if context.scene else 'None'
-            current_chat_id = getattr(context.scene, 'vibe4d_current_chat_id', '')
+            current_chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
 
             if current_chat_id == chat_id:
                 logger.debug(f"Already on chat {chat_id}")
@@ -352,7 +352,7 @@ class HistoryManager:
             if current_chat_id:
                 self.save_unsent_text(context, current_chat_id)
 
-            context.scene.vibe4d_current_chat_id = chat_id
+            context.scene.kiln_current_chat_id = chat_id
 
             self.restore_unsent_text(context, chat_id)
 
@@ -370,13 +370,13 @@ class HistoryManager:
             latest_chat = self._find_latest_chat_for_scene(context)
 
             if latest_chat:
-                context.scene.vibe4d_current_chat_id = latest_chat
+                context.scene.kiln_current_chat_id = latest_chat
 
                 logger.info(f"Scene change: loaded latest chat {latest_chat} for scene {scene_name}")
             else:
 
-                context.scene.vibe4d_current_chat_id = ""
-                context.scene.vibe4d_current_text_input = ""
+                context.scene.kiln_current_chat_id = ""
+                context.scene.kiln_current_text_input = ""
                 logger.info(f"Scene change: no chats found for scene {scene_name}, cleared state")
 
             time.sleep(0.01)
@@ -385,8 +385,8 @@ class HistoryManager:
             logger.error(f"Failed to handle scene change: {str(e)}")
 
             try:
-                context.scene.vibe4d_current_chat_id = ""
-                context.scene.vibe4d_current_text_input = ""
+                context.scene.kiln_current_chat_id = ""
+                context.scene.kiln_current_text_input = ""
                 logger.info("Cleared chat state due to scene change error")
             except:
                 pass
@@ -408,7 +408,7 @@ class HistoryManager:
             if not chat_id:
                 chat_id = self.get_current_chat_id(context)
 
-            chat_messages = context.scene.vibe4d_chat_messages
+            chat_messages = context.scene.kiln_chat_messages
 
             messages_to_remove = []
             for i, msg in enumerate(chat_messages):
@@ -428,7 +428,7 @@ class HistoryManager:
         """Add a message immediately after a specific tool response in chronological order."""
         try:
             chat_id = self.get_current_chat_id(context)
-            chat_messages = context.scene.vibe4d_chat_messages
+            chat_messages = context.scene.kiln_chat_messages
 
             tool_response_index = -1
             for i, msg in enumerate(chat_messages):
@@ -481,7 +481,7 @@ class HistoryManager:
                 logger.error("No chat ID available for truncation")
                 return False
 
-            chat_messages = context.scene.vibe4d_chat_messages
+            chat_messages = context.scene.kiln_chat_messages
 
             target_index = -1
             for i, msg in enumerate(chat_messages):
@@ -520,7 +520,7 @@ class HistoryManager:
             if not chat_id:
                 return None
 
-            chat_messages = context.scene.vibe4d_chat_messages
+            chat_messages = context.scene.kiln_chat_messages
 
             for msg in chat_messages:
                 if msg.chat_id == chat_id and msg.message_id == message_id:
@@ -547,7 +547,7 @@ class HistoryManager:
                 logger.error("No chat ID available for message update")
                 return False
 
-            chat_messages = context.scene.vibe4d_chat_messages
+            chat_messages = context.scene.kiln_chat_messages
 
             for msg in chat_messages:
                 if msg.chat_id == chat_id and msg.message_id == message_id:
@@ -571,7 +571,7 @@ class HistoryManager:
             if not chat_id:
                 return 0
 
-            chat_messages = context.scene.vibe4d_chat_messages
+            chat_messages = context.scene.kiln_chat_messages
 
             target_index = -1
             for i, msg in enumerate(chat_messages):
@@ -604,7 +604,7 @@ class HistoryManager:
                 logger.error("No chat ID available for edit marking")
                 return False
 
-            chat_messages = context.scene.vibe4d_chat_messages
+            chat_messages = context.scene.kiln_chat_messages
 
             for msg in chat_messages:
                 if msg.chat_id == chat_id and msg.message_id == message_id:
@@ -669,7 +669,7 @@ class HistoryManager:
                 return {'optimized': False, 'reason': 'no_chat_id'}
             
             # Get all messages for this chat
-            all_messages = context.scene.vibe4d_chat_messages
+            all_messages = context.scene.kiln_chat_messages
             chat_messages = []
             for msg in all_messages:
                 if msg.chat_id == chat_id:
@@ -773,7 +773,7 @@ class HistoryManager:
             threshold_time = current_time - (max_age_days * 24 * 60 * 60)
             
             archived_count = 0
-            chat_messages = context.scene.vibe4d_chat_messages
+            chat_messages = context.scene.kiln_chat_messages
             
             for chat in all_chats:
                 # Parse the last message time
@@ -799,7 +799,7 @@ class HistoryManager:
                     # Save to archive file
                     try:
                         import bpy
-                        archive_dir = Path(bpy.utils.user_resource('CONFIG')) / 'vibe4d' / 'archives'
+                        archive_dir = Path(bpy.utils.user_resource('CONFIG')) / 'kiln' / 'archives'
                         archive_dir.mkdir(parents=True, exist_ok=True)
                         
                         archive_file = archive_dir / f"chat_{chat_id}_{int(current_time)}.json"

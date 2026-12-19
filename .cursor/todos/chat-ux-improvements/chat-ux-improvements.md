@@ -1,7 +1,7 @@
 # Chat & UX Improvements Todo List
 
 ## Description
-This todo tracks improvements to the Vibe4D chat interface, streaming experience, state management, and error handling. The goal is to provide a polished, Cursor-like user experience where users always know what the AI is doing and can interact with conversation history.
+This todo tracks improvements to the Kiln chat interface, streaming experience, state management, and error handling. The goal is to provide a polished, Cursor-like user experience where users always know what the AI is doing and can interact with conversation history.
 
 ### Key Objectives
 - **Streaming Visibility**: Always show what the model is doing (thinking, processing, tool calls)
@@ -35,7 +35,7 @@ This todo tracks improvements to the Vibe4D chat interface, streaming experience
 ### 1.2 Chat Context Bleeding Between Sessions
 - [x] Debug chat_id flow when creating new chats
   - [x] Add logging to `create_new_chat()` to trace ID assignment
-  - [x] Verify `vibe4d_current_chat_id` is properly set before API calls
+  - [x] Verify `kiln_current_chat_id` is properly set before API calls
 - [x] Ensure clean state on new chat creation
   - [x] Verify text input is cleared in `_handle_add_click()`
   - [x] Check that `get_chat_messages()` only returns current chat messages

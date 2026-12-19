@@ -5,10 +5,10 @@ from bpy.types import Operator
 from ..utils.logger import logger
 
 
-class VIBE4D_OT_authenticate(Operator):
-    bl_idname = "vibe4d.authenticate"
+class KILN_OT_authenticate(Operator):
+    bl_idname = "kiln.authenticate"
     bl_label = "Authenticate"
-    bl_description = "Authenticate with Vibe4D service"
+    bl_description = "Authenticate with Kiln service"
     bl_options = {'REGISTER'}
 
     def execute(self, context):
@@ -25,7 +25,7 @@ class VIBE4D_OT_authenticate(Operator):
 
 
 classes = [
-    VIBE4D_OT_authenticate,
+    KILN_OT_authenticate,
 ]
 
 

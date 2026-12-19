@@ -1,5 +1,5 @@
 """
-Token utilization optimization for Vibe4D LLM requests.
+Token utilization optimization for Kiln LLM requests.
 
 This module implements intelligent token management to reduce API costs
 and improve response quality by optimizing system messages, history,

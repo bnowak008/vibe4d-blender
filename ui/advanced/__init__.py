@@ -1,5 +1,5 @@
 """
-Advanced UI system for Vibe4D addon.
+Advanced UI system for Kiln addon.
 Provides a next-level custom UI with components, views, and advanced rendering.
 """
 
@@ -89,7 +89,7 @@ def register():
                 return 0.5
 
             with context.temp_override(area=view3d_area):
-                bpy.ops.vibe4d.show_advanced_ui('INVOKE_DEFAULT')
+                bpy.ops.kiln.show_advanced_ui('INVOKE_DEFAULT')
 
             return None
         except Exception as e:

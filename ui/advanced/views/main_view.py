@@ -331,7 +331,7 @@ class MainView(BaseView):
         send_button_corner_radius = self.SEND_BUTTON_CORNER_RADIUS
         send_button_spacing = self.SEND_BUTTON_SPACING
 
-        current_model_id = getattr(bpy.context.scene, 'vibe4d_model', 'openai/gpt-4o')
+        current_model_id = getattr(bpy.context.scene, 'kiln_model', 'openai/gpt-4o')
         
         model_button = Button(
             current_model_id,
@@ -662,8 +662,8 @@ class MainView(BaseView):
             from ....utils.history_manager import history_manager
             new_chat_id = history_manager.create_new_chat(context)
             
-            current_chat_id = getattr(context.scene, 'vibe4d_current_chat_id', '')
-            current_text_input = getattr(context.scene, 'vibe4d_current_text_input', '')
+            current_chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
+            current_text_input = getattr(context.scene, 'kiln_current_text_input', '')
             logger.info(f"✓ New chat created: chat_id='{new_chat_id}', scene_chat_id='{current_chat_id}', text_input_cleared={len(current_text_input) == 0}")
 
         except Exception as e:
@@ -695,7 +695,7 @@ class MainView(BaseView):
     def _handle_close_click(self):
         """Handle close button click - close the overlay."""
         try:
-            bpy.ops.vibe4d.close_advanced_ui()
+            bpy.ops.kiln.close_advanced_ui()
         except Exception as e:
             logger.error(f"Failed to close UI: {e}")
 
@@ -1024,12 +1024,12 @@ class MainView(BaseView):
 
                 if file_new_just_happened:
 
-                    all_chat_messages = context.scene.vibe4d_chat_messages
+                    all_chat_messages = context.scene.kiln_chat_messages
                     if len(all_chat_messages) > 0:
 
-                        context.scene.vibe4d_chat_messages.clear()
-                        context.scene.vibe4d_current_chat_id = ""
-                        context.scene.vibe4d_current_text_input = ""
+                        context.scene.kiln_chat_messages.clear()
+                        context.scene.kiln_current_chat_id = ""
+                        context.scene.kiln_current_text_input = ""
 
                         message_scrollview = self.get_message_scrollview()
                         if message_scrollview:
@@ -1046,7 +1046,7 @@ class MainView(BaseView):
                         return
                 else:
 
-                    current_chat_id = getattr(context.scene, 'vibe4d_current_chat_id', '')
+                    current_chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
                     if not current_chat_id:
                         message_scrollview = self.get_message_scrollview()
                         if message_scrollview:
@@ -1056,7 +1056,7 @@ class MainView(BaseView):
 
             from ....utils.history_manager import history_manager
 
-            current_chat_id = getattr(context.scene, 'vibe4d_current_chat_id', '')
+            current_chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
 
             if not current_chat_id:
                 logger.info(f"📋 No current chat ID in scene {context.scene.name} - showing empty chat")
@@ -1177,7 +1177,7 @@ class MainView(BaseView):
             import bpy
             context = bpy.context
             from ....utils.history_manager import history_manager
-            current_chat_id = getattr(context.scene, 'vibe4d_current_chat_id', '')
+            current_chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
             if current_chat_id:
                 history_manager.restore_unsent_text(context, current_chat_id)
                 logger.debug(f"Restored unsent text for current chat: {current_chat_id}")
@@ -1210,7 +1210,7 @@ class MainView(BaseView):
             import bpy
             context = bpy.context
             from ....utils.history_manager import history_manager
-            current_chat_id = getattr(context.scene, 'vibe4d_current_chat_id', '')
+            current_chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
             if current_chat_id:
                 history_manager.save_unsent_text(context, current_chat_id, text)
         except Exception as e:
@@ -1404,12 +1404,12 @@ class MainView(BaseView):
     def _handle_model_button_click(self):
         """Open native Blender model selector popup."""
         try:
-            bpy.ops.vibe4d.select_model('INVOKE_DEFAULT')
+            bpy.ops.kiln.select_model('INVOKE_DEFAULT')
         except Exception as e:
             logger.error(f"Error opening model selector: {e}")
 
     def _update_model_button_text(self):
         """Update the model button text to show current model."""
         if 'model_dropdown' in self.components:
-            current_model = getattr(bpy.context.scene, 'vibe4d_model', 'openai/gpt-4o')
+            current_model = getattr(bpy.context.scene, 'kiln_model', 'openai/gpt-4o')
             self.components['model_dropdown'].set_text(current_model)

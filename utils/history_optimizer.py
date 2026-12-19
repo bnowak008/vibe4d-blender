@@ -1,5 +1,5 @@
 """
-Chat history management and optimization system for Vibe4D.
+Chat history management and optimization system for Kiln.
 
 This module provides intelligent chat history pruning, archiving, and compression
 to prevent unbounded growth and maintain optimal performance.
@@ -357,7 +357,7 @@ class HistoryArchiver:
     
     def __init__(self, archive_threshold_days: int = 30, archive_path: Optional[Path] = None):
         self.archive_threshold_days = archive_threshold_days
-        self.archive_path = archive_path or Path(bpy.utils.user_resource('CONFIG')) / 'vibe4d' / 'archives'
+        self.archive_path = archive_path or Path(bpy.utils.user_resource('CONFIG')) / 'kiln' / 'archives'
         self.archive_path.mkdir(parents=True, exist_ok=True)
         self.archiving_stats = defaultdict(int)
     

@@ -112,7 +112,7 @@ class LLMRequestBuilder :
                 for module_name ,module in sys .modules .items ():
                     if (hasattr (module ,'bl_info')and 
                     isinstance (module .bl_info ,dict )and 
-                    module .bl_info .get ('name')=='Vibe4D'):
+                    module .bl_info .get ('name')=='Kiln'):
                         addon_module =module 
                         logger .debug (f"Found addon module via name search: {module_name}")
                         break 
@@ -120,7 +120,7 @@ class LLMRequestBuilder :
 
             if not addon_module :
                 for module_name ,module in sys .modules .items ():
-                    if ('vibe4d'in module_name .lower ()and 
+                    if ('kiln'in module_name .lower ()and 
                     hasattr (module ,'bl_info')and 
                     isinstance (module .bl_info ,dict )):
                         addon_module =module 
@@ -145,9 +145,9 @@ class LLMRequestBuilder :
 
             logger .warning ("Could not find bl_info, using fallback addon information")
             return {
-            "name":"Vibe4D",
+            "name":"Kiln",
             "version":"1.0.0",
-            "author":"Vibe4D Team",
+            "author":"Kiln Team",
             "description":"AI-powered Blender addon",
             "category":"Development"
             }
@@ -156,9 +156,9 @@ class LLMRequestBuilder :
             logger .error (f"Failed to extract addon info: {str(e)}")
 
             return {
-            "name":"Vibe4D",
+            "name":"Kiln",
             "version":"1.0.0",
-            "author":"Vibe4D Team",
+            "author":"Kiln Team",
             "description":"AI-powered Blender addon",
             "category":"Development"
             }
@@ -167,10 +167,10 @@ class LLMRequestBuilder :
     def _get_model_and_instructions (context ):
         """Get model and custom instructions from unified properties."""
 
-        model_prop =getattr (context .scene ,'vibe4d_model',LLMRequestBuilder .DEFAULT_MODEL )
+        model_prop =getattr (context .scene ,'kiln_model',LLMRequestBuilder .DEFAULT_MODEL )
 
 
-        instructions =getattr (context .scene ,'vibe4d_custom_instructions',[])
+        instructions =getattr (context .scene ,'kiln_custom_instructions',[])
 
         return model_prop ,instructions 
 
@@ -184,7 +184,7 @@ class LLMRequestBuilder :
     include_history :bool =True 
     )->Dict [str ,Any ]:
         """
-        Build chat request with message history for /vibe4d/v1/chat endpoint.
+        Build chat request with message history for /kiln/v1/chat endpoint.
         
         Args:
             context: Blender context object
@@ -716,7 +716,7 @@ class LLMRequestBuilder :
         try :
             from ..utils .history_manager import history_manager 
 
-            current_chat_id = getattr(context.scene, 'vibe4d_current_chat_id', '')
+            current_chat_id = getattr(context.scene, 'kiln_current_chat_id', '')
             logger.debug(f"🔍 _get_chat_messages_from_history: Using chat_id='{current_chat_id}' for context scene '{context.scene.name if context.scene else 'None'}'")
             
             messages =history_manager .get_chat_messages (context )
@@ -744,7 +744,7 @@ class LLMRequestBuilder :
         """Get list of enabled custom instructions."""
         try :
             instructions =[]
-            custom_instructions =getattr (context .scene ,'vibe4d_custom_instructions',[])
+            custom_instructions =getattr (context .scene ,'kiln_custom_instructions',[])
 
             for instruction in custom_instructions :
                 if instruction .enabled and instruction .text .strip ():

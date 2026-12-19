@@ -1,5 +1,5 @@
 """
-Secure storage utility for Vibe4D addon.
+Secure storage utility for Kiln addon.
 
 Handles persistent storage of user credentials and custom instructions.
 """
@@ -25,7 +25,35 @@ class SecureStorage:
         self.settings_file = self.config_dir / "settings.json"
         self.openrouter_file = self.config_dir / "openrouter.json"
 
+        self._migrate_legacy_config_dir()
         self.config_dir.mkdir(parents=True, exist_ok=True)
+
+    def _migrate_legacy_config_dir(self):
+        """One-time move of data from the pre-rename 'vibe4d' config directory.
+
+        The project was renamed to Kiln; carry over user data (openrouter.json
+        holds the API key, plus settings/instructions/snapshots) into the new
+        directory. Existing files in the new location are never overwritten.
+        """
+        legacy_dir = self.config_dir.parent / "vibe4d"
+        try:
+            if legacy_dir == self.config_dir or not legacy_dir.is_dir():
+                return
+            self.config_dir.mkdir(parents=True, exist_ok=True)
+            moved = []
+            for item in legacy_dir.iterdir():
+                target = self.config_dir / item.name
+                if target.exists():
+                    continue
+                shutil.move(str(item), str(target))
+                moved.append(item.name)
+            if not any(legacy_dir.iterdir()):
+                legacy_dir.rmdir()
+            if moved:
+                logger.info(
+                    f"Migrated legacy config to {self.config_dir}: {', '.join(moved)}")
+        except Exception as e:
+            logger.error(f"Legacy config migration failed (non-fatal): {e}")
     
     def _get_config_dir(self) -> Path:
         """Get the config directory, handling Flatpak sandboxing."""
@@ -36,11 +64,11 @@ class SecureStorage:
         
         if is_flatpak:
             # Flatpak: use the sandboxed config directory
-            flatpak_config = home / ".var" / "app" / "org.blender.Blender" / "config" / "blender" / "vibe4d"
+            flatpak_config = home / ".var" / "app" / "org.blender.Blender" / "config" / "blender" / "kiln"
             return flatpak_config
         else:
             # Standard location
-            return home / ".config" / "blender" / "vibe4d"
+            return home / ".config" / "blender" / "kiln"
 
     def _atomic_write(self, file_path: Path, data: dict, max_retries: int = 3) -> bool:
         """

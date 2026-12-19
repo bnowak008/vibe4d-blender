@@ -102,7 +102,7 @@ class ViewportButton:
 
             if logo_path.exists():
 
-                image_name = f"vibe4d_logo_{logo_path.name}"
+                image_name = f"kiln_logo_{logo_path.name}"
                 if image_name in bpy.data.images:
                     self.logo_image = bpy.data.images[image_name]
                 else:
@@ -493,7 +493,7 @@ class ViewportButton:
             if ui_manager.is_ui_active():
                 return
 
-            bpy.ops.vibe4d.show_advanced_ui()
+            bpy.ops.kiln.show_advanced_ui()
         except Exception as e:
             logger.error(f"Error handling button click: {e}")
 

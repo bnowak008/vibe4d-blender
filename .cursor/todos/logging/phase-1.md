@@ -7,15 +7,15 @@ This phase focuses on creating a single source of truth for logger configuration
 
 ## Phase Goals
 - [ ] Refactor `utils/logger.py` to be the central configuration point.
-- [ ] Ensure `vibe4d` is the root logger for the addon.
+- [ ] Ensure `kiln` is the root logger for the addon.
 - [ ] Implement file rotation basics (even if hardcoded initially).
 - [ ] Verify propagation works correctly for `logging.getLogger(__name__)`.
 
 ## Detailed Tasks
 - [ ] **Refactor `utils/logger.py`**
   - [ ] Create a `LoggerManager` or enhanced `AddonLogger` class.
-  - [ ] Consolidate `setup_vibe4d_logging` into the main class.
-  - [ ] Ensure `vibe4d` logger captures all child logs (propagate=True for children, False for root `vibe4d`).
+  - [ ] Consolidate `setup_kiln_logging` into the main class.
+  - [ ] Ensure `kiln` logger captures all child logs (propagate=True for children, False for root `kiln`).
   - [ ] Add `RotatingFileHandler` setup (10MB limit, 5 backups).
 - [ ] **Update Module Usage**
   - [ ] Audit `__init__.py` to ensure logging is set up early.
@@ -30,9 +30,9 @@ This phase focuses on creating a single source of truth for logger configuration
 - [ ] `utils/logger.py` is the single place for logging config.
 - [ ] Logs appear in both console (stdout) and a log file.
 - [ ] Log file rotates correctly.
-- [ ] Child modules (e.g. `vibe4d.api`) logs appear in the output.
+- [ ] Child modules (e.g. `kiln.api`) logs appear in the output.
 
 ## Memory
-- Need to check if `logging.getLogger(__name__)` names start with `vibe4d.` or `vibe4d_blender.` depending on folder name. 
+- Need to check if `logging.getLogger(__name__)` names start with `kiln.` or `kiln_blender.` depending on folder name. 
 - Ideally we force the root logger name to be consistent regardless of installation folder name if possible, or adapt to it.
 

@@ -1,5 +1,5 @@
 """
-OpenRouter model definitions for Vibe4D Blender addon.
+OpenRouter model definitions for Kiln Blender addon.
 """
 
 OPENROUTER_MODELS = [

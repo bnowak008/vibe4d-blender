@@ -1,7 +1,7 @@
 # Performance Optimization Todo List
 
 ## Description
-This todo category focuses on transforming Vibe4D from a functional but inefficient addon into a high-performance, cost-effective solution. The optimization efforts target critical performance bottlenecks identified through comprehensive analysis of the codebase, including UI rendering inefficiencies, token utilization waste, API client performance issues, memory leaks, and system architecture problems.
+This todo category focuses on transforming Kiln from a functional but inefficient addon into a high-performance, cost-effective solution. The optimization efforts target critical performance bottlenecks identified through comprehensive analysis of the codebase, including UI rendering inefficiencies, token utilization waste, API client performance issues, memory leaks, and system architecture problems.
 
 **Key Areas of Focus:**
 - UI performance bottlenecks causing 10-15 FPS frame rates

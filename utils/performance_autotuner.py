@@ -1,5 +1,5 @@
 """
-Automated Performance Tuning and Advanced Profiling System for Vibe4D.
+Automated Performance Tuning and Advanced Profiling System for Kiln.
 
 This module implements cutting-edge performance optimization techniques:
 - Automated parameter optimization using genetic algorithms
@@ -239,7 +239,7 @@ class PerformanceAutotuner:
     """Automated performance tuning system using genetic algorithms."""
     
     def __init__(self, config_path: Optional[Path] = None):
-        self.config_path = config_path or Path.home() / ".config" / "blender" / "vibe4d" / "autotuner"
+        self.config_path = config_path or Path.home() / ".config" / "blender" / "kiln" / "autotuner"
         self.config_path.mkdir(parents=True, exist_ok=True)
         
         # Genetic algorithm parameters
@@ -882,7 +882,7 @@ class AdvancedProfiler:
                               recommendations: List[str]):
         """Save profiling results to disk."""
         try:
-            results_file = Path.home() / ".config" / "blender" / "vibe4d" / "profiling_results.json"
+            results_file = Path.home() / ".config" / "blender" / "kiln" / "profiling_results.json"
             
             results = {
                 'timestamp': time.time(),

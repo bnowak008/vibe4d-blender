@@ -1,12 +1,12 @@
 bl_info = {
-    "name": "Vibe4D",
-    "author": "Vibe4D",
+    "name": "Kiln",
+    "author": "Brent Nowak",
     "version": (0, 3, 0),
     "blender": (4, 5, 3),
-    "location": "View3D > Sidebar > Vibe4D",
-    "description": "Ultimate Blender AI assistant",
+    "location": "View3D > Sidebar > Kiln",
+    "description": "Local-first AI assistant for Blender (local LLM servers; OpenRouter optional)",
     "warning": "",
-    "doc_url": "https://vibe4d.com",
+    "doc_url": "",
     "category": "Development",
 }
 
@@ -56,7 +56,7 @@ def load_auth_and_settings_on_file_load(file):
 
 def register():
     try:
-        logger.info("=== Registering Vibe4D Addon ===")
+        logger.info("=== Registering Kiln Addon ===")
 
         ui.register()
         operators.register()
@@ -82,16 +82,16 @@ def register():
         except Exception as e:
             logger.debug(f"Failed to load initial settings/instructions: {str(e)}")
 
-        logger.info("Vibe4D addon registered successfully")
+        logger.info("Kiln addon registered successfully")
 
     except Exception as e:
-        logger.error(f"Failed to register Vibe4D addon: {str(e)}")
+        logger.error(f"Failed to register Kiln addon: {str(e)}")
         raise
 
 
 def unregister():
     try:
-        logger.info("=== Unregistering Vibe4D Addon ===")
+        logger.info("=== Unregistering Kiln Addon ===")
 
         try:
             if bpy.context.scene:
@@ -110,10 +110,10 @@ def unregister():
         operators.unregister()
         ui.unregister()
 
-        logger.info("Vibe4D addon unregistered successfully")
+        logger.info("Kiln addon unregistered successfully")
 
     except Exception as e:
-        logger.error(f"Failed to unregister Vibe4D addon: {str(e)}")
+        logger.error(f"Failed to unregister Kiln addon: {str(e)}")
 
 
 if __name__ == "__main__":

@@ -1,23 +1,23 @@
 ---
 alwaysApply: true
 ---
-# Vibe4D Blender Addon - Development Guidelines
+# Kiln Blender Addon - Development Guidelines
 
 ## Project Overview
 
-**Vibe4D** is an AI-powered assistant addon for Blender that provides a chat interface directly within the 3D viewport. Users can interact with AI to create, modify, and manipulate 3D scenes through natural language. The addon features a custom GPU-rendered UI, tool-calling for Blender operations, and integration with OpenRouter for LLM access.
+**Kiln** is an AI-powered assistant addon for Blender that provides a chat interface directly within the 3D viewport. Users can interact with AI to create, modify, and manipulate 3D scenes through natural language. The addon features a custom GPU-rendered UI, tool-calling for Blender operations, and integration with OpenRouter for LLM access.
 
 - **Current Version**: 0.3.0
 - **Blender Version**: 4.4+ (tested with 4.5.3)
 - **LLM Provider**: OpenRouter (user provides their own API key)
-- **Website**: https://vibe4d.com
+- **Website**: https://kiln.com
 
 ## Architecture Overview
 
 ### Repository Structure
 
 ```
-vibe4d-blender/
+kiln-blender/
 ├── __init__.py           # Addon entry point with bl_info
 ├── api/                  # API layer
 │   ├── client.py         # Base client utilities
@@ -60,7 +60,7 @@ vibe4d-blender/
 ├── build.py              # Build script for addon zip
 ├── dev_clean_install.py  # Development installation helper
 └── dist/                 # Build output
-    └── vibe4d.zip        # Distributable addon
+    └── kiln.zip        # Distributable addon
 ```
 
 ### Technology Stack
@@ -68,7 +68,7 @@ vibe4d-blender/
 - **Language**: Python 3.10+ (Blender's embedded Python)
 - **UI Rendering**: Blender's `gpu` module for custom OpenGL drawing
 - **LLM Integration**: OpenRouter API (OpenAI-compatible format, SSE streaming)
-- **Storage**: JSON files in `~/.config/blender/vibe4d/`
+- **Storage**: JSON files in `~/.config/blender/kiln/`
 - **Build**: Custom Python build script → zip for Blender installation
 
 ## Core Components
@@ -143,8 +143,8 @@ python dev_clean_install.py
 
 1. Open Blender
 2. Edit > Preferences > Add-ons
-3. Enable "Vibe4D" addon
-4. Open 3D Viewport, find Vibe4D button or use Sidebar > Vibe4D
+3. Enable "Kiln" addon
+4. Open 3D Viewport, find Kiln button or use Sidebar > Kiln
 
 ### Key Files for Common Tasks
 
@@ -159,7 +159,7 @@ python dev_clean_install.py
 
 ## Storage & Configuration
 
-Data stored in `~/.config/blender/vibe4d/`:
+Data stored in `~/.config/blender/kiln/`:
 
 | File | Contents |
 |------|----------|
@@ -184,7 +184,7 @@ Data stored in `~/.config/blender/vibe4d/`:
 - ✅ Hierarchy tools (scene_hierarchy, find_related)
 
 ### In Progress / Known Issues
-- ⚠️ Legacy vibe4d.ai backend code still present (can be cleaned up)
+- ⚠️ Legacy kiln.ai backend code still present (can be cleaned up)
 - ⚠️ Some unused auth-related code after OpenRouter migration
 
 ### Potential Future Work

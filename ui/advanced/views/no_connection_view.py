@@ -109,7 +109,7 @@ class NoConnectionView(BaseView):
         title_text.style.text_color = (1.0, 1.0, 1.0, 1.0)
         components['title_text'] = title_text
 
-        subtitle_text = Label("Vibe4D cannot work without internet.\nPlease check your connection.",
+        subtitle_text = Label("Kiln cannot work without internet.\nPlease check your connection.",
                               layout_params['center_x'] - layout_params['subtitle_width'] // 2,
                               positions['subtitle_y'],
                               layout_params['subtitle_width'],
@@ -205,7 +205,7 @@ class NoConnectionView(BaseView):
 
                 import bpy
                 context = bpy.context
-                is_authenticated = getattr(context.window_manager, 'vibe4d_authenticated', False)
+                is_authenticated = getattr(context.window_manager, 'kiln_authenticated', False)
 
                 if is_authenticated:
 

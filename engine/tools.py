@@ -1,5 +1,5 @@
 """
-Tools module for Vibe4D addon.
+Tools module for Kiln addon.
 
 Implements backend tools that can be called by the AI assistant:
 - execute: Code execution
@@ -89,7 +89,7 @@ class ToolsManager :
 
             if success :
 
-                console_output =getattr (context .scene ,'vibe4d_console_output','')
+                console_output =getattr (context .scene ,'kiln_console_output','')
                 if console_output :
                     result =console_output 
                 else :

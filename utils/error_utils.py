@@ -1,5 +1,5 @@
 """
-Error handling utilities for the Vibe4D addon.
+Error handling utilities for the Kiln addon.
 
 Provides functions for formatting and displaying error messages consistently.
 """

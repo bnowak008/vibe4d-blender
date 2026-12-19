@@ -10,7 +10,7 @@ Add specialized logging capabilities for deep debugging of LLM interactions and 
 
 ## Detailed Tasks
 - [ ] **LLM Tracing**
-  - [ ] Create a dedicated logger `vibe4d.trace` for raw LLM JSON (request/response).
+  - [ ] Create a dedicated logger `kiln.trace` for raw LLM JSON (request/response).
   - [ ] Add setting to enable/disable "Trace Logging" (off by default, potentially huge files).
   - [ ] Save traces to separate file `trace.log`?
 - [ ] **Performance Logging**

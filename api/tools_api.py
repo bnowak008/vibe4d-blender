@@ -1,12 +1,12 @@
 """
-Tools API module for Vibe4D addon.
+Tools API module for Kiln addon.
 
 Provides Python API functions that can be called directly from Blender's Python console
 or scripts. Allows calling tools like:
-- vibe4d.execute("bpy.ops.mesh.primitive_cube_add()")
-- vibe4d.scene_context()
-- vibe4d.list_objects(type_filter="MESH")
-- vibe4d.get_object("Cube")
+- kiln.execute("bpy.ops.mesh.primitive_cube_add()")
+- kiln.scene_context()
+- kiln.list_objects(type_filter="MESH")
+- kiln.get_object("Cube")
 """
 
 import bpy 
@@ -32,9 +32,9 @@ def execute (code :str )->str :
         Console output or success message
         
     Example:
-        >>> import vibe4d
-        >>> vibe4d.execute("bpy.ops.mesh.primitive_cube_add()")
-        >>> vibe4d.execute("print('Hello from Blender!')")
+        >>> import kiln
+        >>> kiln.execute("bpy.ops.mesh.primitive_cube_add()")
+        >>> kiln.execute("print('Hello from Blender!')")
     """
     try :
         context =_get_context ()
@@ -60,8 +60,8 @@ def scene_context ()->Dict [str ,Any ]:
         Dictionary containing scene information
         
     Example:
-        >>> import vibe4d
-        >>> context = vibe4d.scene_context()
+        >>> import kiln
+        >>> context = kiln.scene_context()
         >>> print(f"Scene: {context['scene_name']}")
         >>> print(f"Objects: {len(context['objects'])}")
     """
@@ -90,8 +90,8 @@ def viewport (shading_mode :str =None )->Dict [str ,Any ]:
         Dictionary containing viewport capture data
         
     Example:
-        >>> import vibe4d
-        >>> result = vibe4d.viewport("RENDERED")
+        >>> import kiln
+        >>> result = kiln.viewport("RENDERED")
         >>> print(f"Captured {result['width']}x{result['height']} viewport")
     """
     try :
@@ -139,16 +139,16 @@ def add_viewport_render (shading_mode :str =None )->Dict [str ,Any ]:
         - shading_mode: The shading mode used for capture
         
     Example:
-        >>> import vibe4d
+        >>> import kiln
         >>> # Capture in rendered mode
-        >>> result = vibe4d.add_viewport_render("RENDERED")
+        >>> result = kiln.add_viewport_render("RENDERED")
         >>> print(f"Captured {result['width']}x{result['height']} viewport in {result['shading_mode']} mode")
         >>> 
         >>> # Capture in material preview mode
-        >>> result = vibe4d.add_viewport_render("MATERIAL")
+        >>> result = kiln.add_viewport_render("MATERIAL")
         >>> 
         >>> # Use current shading mode
-        >>> result = vibe4d.add_viewport_render()
+        >>> result = kiln.add_viewport_render()
     """
     try :
         context =_get_context ()
@@ -203,8 +203,8 @@ def see_render ()->Dict [str ,Any ]:
         - frame: Current frame number that was rendered
         
     Example:
-        >>> import vibe4d
-        >>> result = vibe4d.see_render()
+        >>> import kiln
+        >>> result = kiln.see_render()
         >>> print(f"Rendered {result['width']}x{result['height']} image using {result['render_engine']}")
         >>> print(f"Camera: {result['camera_name']}, Frame: {result['frame']}")
         
@@ -262,17 +262,17 @@ output_path :Optional [str ]=None
         - camera_name: Name of camera being used
         
     Example:
-        >>> import vibe4d
+        >>> import kiln
         >>> # Start async render with default settings
-        >>> result = vibe4d.render_async()
+        >>> result = kiln.render_async()
         >>> render_id = result['render_id']
         >>> print(f"Started render: {render_id}")
         >>> 
         >>> # Start render with specific camera
-        >>> result = vibe4d.render_async(camera_name="Camera.001")
+        >>> result = kiln.render_async(camera_name="Camera.001")
         >>> 
         >>> # Start render with custom output path
-        >>> result = vibe4d.render_async(output_path="/tmp/my_render.png")
+        >>> result = kiln.render_async(output_path="/tmp/my_render.png")
         
     Note:
         - Returns immediately without waiting for render completion
@@ -319,13 +319,13 @@ def get_render_result (render_id :str )->Dict [str ,Any ]:
         - Status information (if still rendering): status, render_id
         
     Example:
-        >>> import vibe4d
+        >>> import kiln
         >>> # Start async render
-        >>> result = vibe4d.render_async()
+        >>> result = kiln.render_async()
         >>> render_id = result['render_id']
         >>> 
         >>> # Check result (may need to wait/retry)
-        >>> result = vibe4d.get_render_result(render_id)
+        >>> result = kiln.get_render_result(render_id)
         >>> if result.get('status') == 'rendering':
         >>>     print("Still rendering...")
         >>> else:
@@ -368,13 +368,13 @@ def cancel_render (render_id :str )->str :
         Success message string
         
     Example:
-        >>> import vibe4d
+        >>> import kiln
         >>> # Start async render
-        >>> result = vibe4d.render_async()
+        >>> result = kiln.render_async()
         >>> render_id = result['render_id']
         >>> 
         >>> # Cancel the render
-        >>> message = vibe4d.cancel_render(render_id)
+        >>> message = kiln.cancel_render(render_id)
         >>> print(message)  # "Render render_1_... cancelled successfully"
         
     Note:
@@ -413,13 +413,13 @@ def list_active_renders ()->Dict [str ,Any ]:
         - count: Number of active renders
         
     Example:
-        >>> import vibe4d
+        >>> import kiln
         >>> # Start a few renders
-        >>> render1 = vibe4d.render_async()
-        >>> render2 = vibe4d.render_async(camera_name="Camera.001")
+        >>> render1 = kiln.render_async()
+        >>> render2 = kiln.render_async(camera_name="Camera.001")
         >>> 
         >>> # List active renders
-        >>> active = vibe4d.list_active_renders()
+        >>> active = kiln.list_active_renders()
         >>> print(f"Active renders: {active['count']}")
         >>> for render_id in active['active_renders']:
         >>>     print(f"  - {render_id}")
@@ -469,16 +469,16 @@ limit :int =50
         - truncated: True if results exceeded limit
         
     Example:
-        >>> import vibe4d
+        >>> import kiln
         >>> # List all mesh objects
-        >>> result = vibe4d.list_objects(type_filter="MESH")
+        >>> result = kiln.list_objects(type_filter="MESH")
         >>> print(f"Found {result['filtered_count']} mesh objects")
         >>> 
         >>> # List selected objects
-        >>> result = vibe4d.list_objects(selected_only=True)
+        >>> result = kiln.list_objects(selected_only=True)
         >>> 
         >>> # List objects in a collection
-        >>> result = vibe4d.list_objects(collection="MyCollection")
+        >>> result = kiln.list_objects(collection="MyCollection")
     """
     try :
         context =_get_context ()
@@ -525,9 +525,9 @@ def get_object (name :str )->Dict [str ,Any ]:
         - type-specific data (mesh stats, light settings, etc.)
         
     Example:
-        >>> import vibe4d
+        >>> import kiln
         >>> # Get details about a specific object
-        >>> obj = vibe4d.get_object("Cube")
+        >>> obj = kiln.get_object("Cube")
         >>> print(f"Object type: {obj['type']}")
         >>> print(f"Modifiers: {len(obj['modifiers'])}")
         >>> print(f"Vertices: {obj['data'].get('vertices', 0)}")
@@ -568,16 +568,16 @@ limit :int =50
         - truncated: True if results exceeded limit
         
     Example:
-        >>> import vibe4d
+        >>> import kiln
         >>> # List all materials
-        >>> result = vibe4d.list_materials()
+        >>> result = kiln.list_materials()
         >>> print(f"Found {result['count']} materials")
         >>> 
         >>> # List only materials in use
-        >>> result = vibe4d.list_materials(in_use_only=True)
+        >>> result = kiln.list_materials(in_use_only=True)
         >>> 
         >>> # List with custom limit
-        >>> result = vibe4d.list_materials(limit=100)
+        >>> result = kiln.list_materials(limit=100)
     """
     try :
         context =_get_context ()
@@ -615,9 +615,9 @@ def get_material (name :str )->Dict [str ,Any ]:
         - used_by: List of object names using this material
         
     Example:
-        >>> import vibe4d
+        >>> import kiln
         >>> # Get details about a specific material
-        >>> mat = vibe4d.get_material("Metal")
+        >>> mat = kiln.get_material("Metal")
         >>> print(f"Uses nodes: {mat['use_nodes']}")
         >>> print(f"Used by: {mat.get('used_by', [])}")
         >>> if mat.get('node_tree'):
@@ -663,16 +663,16 @@ max_depth :int =10
         - stats: Statistics about the scene
         
     Example:
-        >>> import vibe4d
+        >>> import kiln
         >>> # Get full scene hierarchy
-        >>> hierarchy = vibe4d.scene_hierarchy()
+        >>> hierarchy = kiln.scene_hierarchy()
         >>> print(f"Total objects: {hierarchy['stats']['total_objects']}")
         >>> 
         >>> # Get hierarchy starting from a specific object
-        >>> hierarchy = vibe4d.scene_hierarchy(root_object="Armature")
+        >>> hierarchy = kiln.scene_hierarchy(root_object="Armature")
         >>> 
         >>> # Get hierarchy starting from a collection
-        >>> hierarchy = vibe4d.scene_hierarchy(root_collection="Characters")
+        >>> hierarchy = kiln.scene_hierarchy(root_collection="Characters")
     """
     try :
         context =_get_context ()
@@ -726,19 +726,19 @@ limit :int =50
         - truncated: True if results exceeded limit
         
     Example:
-        >>> import vibe4d
+        >>> import kiln
         >>> # Find objects using a material
-        >>> result = vibe4d.find_related(material="Metal")
+        >>> result = kiln.find_related(material="Metal")
         >>> print(f"Found {result['count']} objects using Metal material")
         >>> 
         >>> # Find objects in a collection
-        >>> result = vibe4d.find_related(collection="Props")
+        >>> result = kiln.find_related(collection="Props")
         >>> 
         >>> # Find children of an object
-        >>> result = vibe4d.find_related(parent="Armature")
+        >>> result = kiln.find_related(parent="Armature")
         >>> 
         >>> # Find objects with a modifier
-        >>> result = vibe4d.find_related(modifier_type="SUBSURF")
+        >>> result = kiln.find_related(modifier_type="SUBSURF")
     """
     try :
         context =_get_context ()
@@ -795,7 +795,7 @@ output_path :Optional [str ]=None
         Render ID string for tracking
         
     Example:
-        >>> import vibe4d
+        >>> import kiln
         >>> 
         >>> def on_render_done(result):
         >>>     print(f"Render finished: {result['width']}x{result['height']}")
@@ -803,7 +803,7 @@ output_path :Optional [str ]=None
         >>> def on_render_error(error):
         >>>     print(f"Render failed: {error}")
         >>> 
-        >>> render_id = vibe4d.render_with_callback(
+        >>> render_id = kiln.render_with_callback(
         >>>     on_complete=on_render_done,
         >>>     on_error=on_render_error
         >>> )

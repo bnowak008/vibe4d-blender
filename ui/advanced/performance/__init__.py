@@ -1,5 +1,5 @@
 """
-Performance optimization system for Vibe4D UI.
+Performance optimization system for Kiln UI.
 Provides intelligent redraw, component caching, and frame rate limiting.
 """
 

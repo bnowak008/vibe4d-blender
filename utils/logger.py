@@ -1,5 +1,5 @@
 """
-Logger utility for Vibe4D addon.
+Logger utility for Kiln addon.
 
 Provides centralized logging with proper formatting and levels.
 """
@@ -11,7 +11,7 @@ import sys
 class AddonLogger:
     """Centralized logger for the addon."""
 
-    def __init__(self, name: str = "Vibe4D"):
+    def __init__(self, name: str = "Kiln"):
         self.name = name
         self.logger = logging.getLogger(name)
         self._setup_logger()
@@ -72,23 +72,23 @@ class AddonLogger:
 logger = AddonLogger()
 
 
-def setup_vibe4d_logging():
-    """Setup consistent logging for all vibe4d modules."""
+def setup_kiln_logging():
+    """Setup consistent logging for all kiln modules."""
 
-    vibe4d_logger = logging.getLogger('vibe4d')
+    kiln_logger = logging.getLogger('kiln')
 
-    vibe4d_logger.propagate = False
+    kiln_logger.propagate = False
 
-    if not vibe4d_logger.handlers:
+    if not kiln_logger.handlers:
         handler = logging.StreamHandler(sys.stdout)
         handler.setLevel(logging.INFO)
-        formatter = logging.Formatter('[Vibe4D] %(levelname)s: %(message)s')
+        formatter = logging.Formatter('[Kiln] %(levelname)s: %(message)s')
         handler.setFormatter(formatter)
-        vibe4d_logger.addHandler(handler)
-        vibe4d_logger.setLevel(logging.DEBUG)
+        kiln_logger.addHandler(handler)
+        kiln_logger.setLevel(logging.DEBUG)
 
 
-setup_vibe4d_logging()
+setup_kiln_logging()
 
 # Install an in-memory log buffer so we can show logs inside Blender UI (Debug Console).
 try:
