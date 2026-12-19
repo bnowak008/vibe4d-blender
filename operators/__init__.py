@@ -2,7 +2,6 @@ import bpy
 
 from . import auth
 from . import base
-from . import bridge
 from . import debug_console
 from . import execution
 from . import history
@@ -14,7 +13,6 @@ from . import ui
 classes = []
 classes.extend(base.classes)
 classes.extend(auth.classes)
-classes.extend(bridge.classes)
 # debug_console has its own register/unregister for properties
 classes.extend(instructions.classes)
 classes.extend(execution.classes)

@@ -10,6 +10,10 @@ bl_info = {
     "category": "Development",
 }
 
+# Single source of truth for the version string. Keep in sync with the
+# bl_info version tuple above (Blender requires bl_info to be a literal).
+KILN_VERSION = "0.3.0"
+
 import bpy
 from bpy.app.handlers import persistent
 

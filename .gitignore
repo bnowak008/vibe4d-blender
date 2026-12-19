@@ -1,4 +1,16 @@
-.idea
-.pyc
-__pycache__
-.agent/.data
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Build artifacts (rebuilt by build.py)
+dist/
+
+# Tooling / editors
+.idea/
+.vscode/
+.pytest_cache/
+.DS_Store
+
+# Agent runtime data (plans in .agent/plans stay tracked)
+.agent/.data/

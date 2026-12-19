@@ -20,6 +20,13 @@ import ssl
 
 from ..utils.logger import logger
 
+# Defined in the addon root __init__ before `from . import api`, so this is
+# safe during package import; fallback covers standalone/dev imports.
+try:
+    from .. import KILN_VERSION
+except ImportError:
+    KILN_VERSION = "0.3.0"
+
 
 class ConnectionPool:
     """HTTP connection pool for efficient connection reuse."""
@@ -326,7 +333,7 @@ class OptimizedHTTPClient:
         
         # Normalize headers
         headers = headers or {}
-        headers.setdefault('User-Agent', 'Kiln-Blender-Addon/1.0')
+        headers.setdefault('User-Agent', f'Kiln-Blender-Addon/{KILN_VERSION}')
         
         # Check cache first (for GET requests, and not streaming)
         if use_cache and method.upper() == 'GET' and not stream:

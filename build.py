@@ -21,6 +21,7 @@ EXCLUDE_PATTERNS = [
     'LICENSE',
     'build.py',
     'dist',
+    'docs',  # 72 MB of demo GIFs; not needed at runtime
     '.DS_Store',
     '*.swp',
     '*.swo',

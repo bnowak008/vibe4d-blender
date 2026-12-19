@@ -1,13 +1,10 @@
 # Plan: Local LLM Support + Improvements
 
-Status: APPROVED FOR IMPLEMENTATION (not started)
-Branch: start from `openrouter` (5 commits ahead of origin/openrouter). Commit the
-16-file working-tree cleanup FIRST (Phase 0).
-UPDATE (pre-implementation survey): working tree is now CLEAN on `dev` (tracks
-origin/dev) — the 16-file premise is stale; Phase 0 reduces to `python3 build.py`
-rebuild + smoke-test on `dev` HEAD. NEW SCOPE per owner directive: this fork is a
-different project now — ALL EmalakAI and Vibe4D identity references must be removed
-(see new Phase 1.5; Phase 1's conditional Emalak-deletion bullet is unconditional).
+Status: NEARLY DONE — Phase 1 COMPLETE (2026-12-18); Phase 0 complete except the
+manual Blender smoke test; Phase 1.5 (Kiln rename) COMPLETE. Next: Phase 2.
+Branch: all work directly on `dev` per owner ("stay on this branch"); the old
+openrouter/feat-branch premise below is superseded. Historical: Phase 1.5
+(de-brand, Vibe4D → Kiln) executed in ac9cef3 + febaa52.
 
 Scope notes:
 - The wire protocol is already OpenAI-compatible (`/chat/completions`, `/models`,
@@ -26,44 +23,50 @@ Scope notes:
 
 ## Phase 0 — Stabilize the working tree (do first)
 
-- [ ] Verify in Blender that the current uncommitted changes run clean
-      (websocket client removal, error_recovery wiring, history auto-optimization):
-      `dist/vibe4d.zip` rebuild via `python3 build.py`, install, smoke chat.
-- [ ] Commit the 16 modified files as one coherent commit (or 2–3 logical ones:
-      websocket-removal / error-recovery-wiring / history-optimization).
-- [ ] Delete stale artifacts: root `__pycache__/test_phase3_*.pyc`, `.pytest_cache/`.
-- [ ] Create feature branch `feat/local-llm` from `openrouter` HEAD.
+- [x] `python3 build.py` rebuild verified clean (2026-12-18): `dist/kiln.zip`,
+      correct `kiln/` structure. The 16-file cleanup was committed and merged
+      into `dev`; tree clean before Phase 1.5.
+- [x] Commit the 16 modified files — DONE (pre-Phase-1.5).
+- [x] Delete stale artifacts (2026-12-18): root `__pycache__/test_phase3_*.pyc`
+      (already gone), `.pytest_cache/`, and leftover `auth/` dir removed.
+- [x] ~~Create feature branch `feat/local-llm` from `openrouter` HEAD~~
+      SUPERSEDED: owner directive — work directly on `dev`.
+- [ ] REMAINING, MANUAL (also completes 1.5.6's manual part): install
+      `dist/kiln.zip` in Blender, enable "Kiln", smoke chat; confirm renamed
+      Scene props behave (old .blend files reset per 1.5.5) and the config-dir
+      migration moved any pre-existing ~/.config/blender/vibe4d data.
 
-## Phase 1 — Hygiene & dead-code removal (low risk, high value)
+## Phase 1 — Hygiene & dead-code removal (low risk, high value) — COMPLETE 2026-12-18
 
-- [ ] Delete dead modules (verified zero importers):
-  - utils/performance_autotuner.py (1196 lines; imports numpy+sklearn — would
-    crash Blender's Python if ever imported)
-  - utils/async_storage.py (768 lines; get_async_storage never called)
-  - packages/websocket/ (vendored; only consumer api/websocket_client.py was
-    already deleted in the working tree) — also removes most of the 76 MB zip
-    weight contributed by fonts+websocket; re-measure after.
-- [ ] Delete Emalak relics (UNCONDITIONAL per rebrand directive — was "ONLY IF";
-      the ordering note below still applies; folded into Phase 1.5):
-      PROGRESS: api/client.py + auth/ package DELETED (call sites rewired to a
-      neutral HEAD https://openrouter.ai probe, verified live 200). Remaining:
-      operators/auth.py + WM license/usage props, gated on 3.5/rename.
-  - api/client.py (api.emalakai.com license/usage client) — BUT note it is used
-    by no_connection_view.check_internet_connection (:283-299) and
-    no_connection_view retry handler (:196-234); those call sites get replaced in
-    Phase 3.5 first. Delete client.py + auth/ package + operators/auth.py +
-    WindowManager license/usage props (ui/properties.py:217-310) AFTER that.
-  - api/bridge.py + operators/bridge.py (legacy Chainlit bridge; unauthenticated
-    localhost:8765 that returns the OpenRouter key via get_settings,
-    bridge.py:196-260). Remove from operators/__init__.py:5,17.
-- [ ] Rewrite .gitignore (currently 3 lines): add `dist/`, `.pytest_cache/`,
-      `*.pyc`, `.agent/.data/`, keep `.idea`.
-- [ ] Stop tracking dist/vibe4d.zip: `git rm --cached dist/vibe4d.zip`.
-      (Optional, needs user approval: git-filter-repo to purge 76 MB from history.)
-- [ ] Unify version string: bl_info (0,3,0) vs User-Agent 'Vibe4D-Blender-Addon/0.0.4'
-      (api/client.py:48 — deleted with client) and 'Vibe4D-Blender-Addon/1.0'
-      (api/optimized_client.py:329). Single VIBE4D_VERSION constant in __init__.py,
-      referenced from optimized_client.
+- [x] Delete dead modules (re-verified zero importers, then `git rm`):
+  - utils/performance_autotuner.py (1196 lines; numpy+sklearn imports)
+  - utils/async_storage.py (768 lines; get_async_storage had no callers;
+    utils/async_compat.py stays — used by ui/advanced/thread_safe_ui.py)
+  - packages/websocket/ — deleted in full. Actual zip-weight culprit was
+    docs/media GIFs (72 MB), not websocket (504 KB): fixed by excluding
+    `docs/` in build.py. Result: kiln.zip 78.6 MB/180 files → 3.1 MB/143 files
+    (fonts/ kept — loaded at runtime by unified_styles.py).
+- [x] Delete Emalak relics (ac9cef3): api/client.py + auth/ package deleted,
+      probes neutralized. NOTE: utils/error_explanations.py is NOT dead —
+      imported by ui/advanced/manager.py:1218; removed from any dead list.
+- [x] api/bridge.py + operators/bridge.py DELETED (unauthenticated localhost:8765
+      exposing the OpenRouter key via get_settings); unregistered from
+      operators/__init__.py (import + classes.extend lines). No remaining
+      start_bridge/chainlit references anywhere.
+- [x] Rewrote .gitignore: `__pycache__/`, `*.pyc`, `*.pyo`, `dist/`, `.idea/`,
+      `.vscode/`, `.pytest_cache/`, `.DS_Store`, `.agent/.data/` (plans stay tracked).
+- [x] dist/vibe4d.zip: `git rm` (full removal — stale pre-rename artifact;
+      kiln.zip supersedes it). Also untracked 16 tracked `*.pyc` files
+      (engine/__pycache__/, packages/websocket/tests/__pycache__/).
+      (Optional, still open, needs user approval: git-filter-repo to purge the
+      76 MB blobs from history.)
+- [x] Unify version string: KILN_VERSION = "0.3.0" in __init__.py (defined
+      before `from . import api`; bl_info stays a literal tuple per Blender
+      requirement); api/optimized_client.py User-Agent now
+      `Kiln-Blender-Addon/{KILN_VERSION}` with import fallback.
+- Still gated on Phase 3.5/rename leftovers: operators/auth.py remainder
+      (kiln.clear_network_error only) + WM license/usage props
+      (ui/properties.py:217-310).
 
 ## Phase 1.5 — De-brand: remove EmalakAI + Vibe4D identity (fork rename)
 
@@ -328,3 +331,12 @@ llama-server :8080/v1, vLLM :8000/v1).
   KILN_VERSION unification, dead-module deletions (performance_autotuner,
   async_storage, packages/websocket, bridges). error_explanations.py removed
   from dead list — used by manager.py:1218. Blender smoke test still pending.
+- 2026-12-18 Phase 1 COMPLETE: git rm performance_autotuner.py, async_storage.py,
+  api/bridge.py + operators/bridge.py (unregistered in operators/__init__.py),
+  packages/websocket/ (all), dist/vibe4d.zip, 16 tracked *.pyc; rm'd leftover
+  auth/ + .pytest_cache dirs. .gitignore rewritten; KILN_VERSION added
+  (__init__.py:14, used by optimized_client User-Agent); build.py excludes
+  docs/ (72 MB GIFs was the real zip bloat, not websocket): kiln.zip
+  78.6 MB/180 files → 3.1 MB/143 files. compileall clean; greps show zero
+  references to any deleted module (bridge/chainlit/autotuner/async_storage).
+  Phase 0 now only awaits the manual Blender smoke test.
