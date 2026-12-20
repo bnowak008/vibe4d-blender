@@ -88,6 +88,9 @@ class SceneChangeHandler:
     @persistent
     def _on_undo_redo(self, scene, depsgraph=None):
         """Handle undo/redo operations."""
+        from . import checkpoints
+        if checkpoints.restoring:
+            return
         try:
             context = bpy.context
             if not context.scene:
@@ -104,6 +107,9 @@ class SceneChangeHandler:
     @persistent
     def _detect_scene_change(self, scene, depsgraph):
         """Detect when the user switches to a different scene."""
+        from . import checkpoints
+        if checkpoints.restoring:
+            return
         try:
             context = bpy.context
             if not context.scene:

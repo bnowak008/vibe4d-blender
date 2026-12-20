@@ -157,6 +157,13 @@ with patch.object(bpy.app.timers, "register", register):
             assert "execute" not in names
         else:
             assert not names
+    c["quality"]._trigger_click()
+    assert c["quality_High"].visible
+    c["quality_High"]._trigger_click()
+    assert config_storage.load_provider_config()["quality"] == "High"
+    c["quality"]._trigger_click()
+    c["quality_Standard"]._trigger_click()
+    assert config_storage.load_provider_config()["quality"] == "Standard"
     main._select_mode("Ask")
 
     if not live:
@@ -288,23 +295,23 @@ with patch.object(bpy.app.timers, "register", register):
                 model=model_selector.selected_model(),
                 mode="Agent",
             )
-            assert {t["function"]["name"] for t in restricted["tools"]} == {
+            restricted_names = {t["function"]["name"] for t in restricted["tools"]}
+            assert {
+                "load_tools",
+                "create_primitive",
                 "list_objects",
                 "get_object",
-                "edit_selected",
-                "create_primitive",
-                "create_vessel",
-                "create_lathe",
-                "modify_mesh",
-                "create_curve",
-                "review_mesh",
-                "update_plan",
-                "set_material",
-                "frame_camera",
-                "add_label",
-                "add_camera",
-                "add_area_light",
-            }
+            } <= restricted_names
+            assert (
+                not {
+                    "cancel_render",
+                    "execute",
+                    "render_still",
+                    "export_model",
+                    "delete_objects",
+                }
+                & restricted_names
+            )
             ui_manager.handle_message_send("Run Python")
             pump(lambda: not ui_manager._is_generating)
             assert not handler.called and not main.review
@@ -756,18 +763,143 @@ bpy.context.active_object.invalid_property"""
         assert bpy.context.scene.camera.data.lens == 70
         print("Native lathe, finish, wrapped lettering and reusable camera passed")
 
-        def native(name, **kwargs):
-            ok, info = tools_manager.handle_tool_call(name, kwargs, bpy.context)
-            assert ok, (name, info)
+        def native(tool_name, **kwargs):
+            ok, info = tools_manager.handle_tool_call(tool_name, kwargs, bpy.context)
+            assert ok, (tool_name, info)
             return info
 
         assert not tools_manager.handle_tool_call("viewport", {}, bpy.context)[0]
         plan = native("update_plan", steps=["Body", "Label", "Review"], completed=1)
         card = main.tool_detail(dict(tool="update_plan", success=True, data=plan))
         assert "1/3" in card and "Label" in card
+        sample = {
+            "role": "tool",
+            "content": json.dumps(dict(tool="update_plan", success=True, data=plan)),
+        }
+        assert (
+            main.latest_project_plan([sample, {"role": "tool", "content": "bad json"}])
+            == plan
+        )
+        main.update_layout(365, 720)
+        full_height = main.get_message_scrollview().bounds.height
+        main.set_project_plan(plan)
+        assert main.get_message_scrollview().bounds.height < full_height
+        main.update_layout(365, 420)
+        assert not main._plan_height(420)
+        main.update_layout(365, 720)
+        main.set_project_plan(None)
+        assert main.get_message_scrollview().bounds.height == full_height
         assert not tools_manager.handle_tool_call(
             "update_plan", {"steps": ["test"], "completed": 2}, bpy.context
         )[0]
+        sculpt = build(
+            "create_loft",
+            sections=[[0.05, 0.035, 0], [0.045, 0.04, 0.1], [0.03, 0.02, 0.2]],
+            ribs=12,
+            twist=100,
+        )
+        check = native("review_mesh", target=sculpt.name)
+        assert check["non_manifold_edges"] == check["degenerate_faces"] == 0
+        subject_name = sculpt.name
+        old_camera = bpy.context.scene.camera.name
+        rig = native("turntable", target=subject_name, frames=48)
+        scene = bpy.context.scene
+        assert scene.frame_end == 48 and scene.camera.name == rig["camera"]
+        for frame in (1, 13, 25, 37, 49):
+            scene.frame_set(frame)
+            assert (
+                abs(scene.camera.parent.rotation_euler.z - (frame - 1) * 6.2831853 / 48)
+                < 1e-4
+            )
+            assert native("review_mesh", target=subject_name)["bounds_in_frame"]
+        assert bpy.ops.ed.undo() == {"FINISHED"}
+        scene = bpy.context.scene
+        assert scene.camera.name == old_camera and rig["rig"] not in scene.objects
+        for frame, x in ((1, 0), (21, 2)):
+            native(
+                "keyframe_transform",
+                target=subject_name,
+                frame=frame,
+                channel="location",
+                value=[x, 0, 0],
+                interpolation="LINEAR",
+            )
+        scene.frame_set(11)
+        assert abs(scene.objects[subject_name].location.x - 1) < 1e-5
+        for _ in range(3):
+            assert bpy.ops.ed.undo() == {"FINISHED"}
+        print("Closed loft, orbit framing, linear keys and undo passed")
+        sample_bottle = build("create_vessel", name="Measured", location=[1, 2, 3])
+        beads = native("bottle_details", target="Measured", droplets=90, seed=15)
+        assert beads["droplets"] == 90
+        check = native("review_mesh", target=beads["condensation"])
+        assert check["non_manifold_edges"] == check["degenerate_faces"] == 0
+        revised = native("bottle_details", target="Measured", droplets=30)
+        assert (
+            revised["condensation"] == beads["condensation"]
+            and revised["droplets"] == 30
+        )
+        for _ in range(2):
+            assert bpy.ops.ed.undo() == {"FINISHED"}
+        sample_bottle = bpy.data.objects["Measured"]
+        details = native(
+            "bottle_details", target="Measured", fill_fraction=0.5, cap="right", seed=7
+        )
+        assert len(sample_bottle.children) == 2
+        assert "50%" in main.tool_detail(
+            dict(tool="bottle_details", success=True, data=details)
+        )
+        assert 0.08 < details["level_z"] < 0.09
+        assert 0.00044 < details["capacity"] < 0.00045
+        liquid = bpy.data.objects[details["liquid"]]
+        cap = bpy.data.objects[details["cap"]]
+        for part in (liquid, cap):
+            assert part.parent == sample_bottle
+            bm = bmesh.new()
+            try:
+                bm.from_mesh(part.data)
+                assert all(e.is_manifold and e.is_contiguous for e in bm.edges)
+                assert bm.calc_volume(signed=True) > 0
+                if part == liquid:
+                    assert abs(bm.calc_volume() / details["capacity"] - 0.5) < 0.00001
+            finally:
+                bm.free()
+        wall = BVHTree.FromObject(sample_bottle, bpy.context.evaluated_depsgraph_get())
+        rim = BVHTree.FromObject(cap, bpy.context.evaluated_depsgraph_get())
+        assert not wall.overlap(rim)
+        assert min(wall.find_nearest(v.co)[3] for v in cap.data.vertices) < 0.00001
+        assert abs(min(v.co.z for v in cap.data.vertices)) < 0.000001
+        revised = native(
+            "bottle_details", target="Measured", fill_fraction=0.75, cap="left"
+        )
+        assert revised["level_z"] > details["level_z"]
+        assert len(sample_bottle.children) == 2 and revised["cap"] == cap.name
+        assert max(v.co.x for v in cap.data.vertices) < 0
+        assert bpy.ops.ed.undo() == {"FINISHED"}
+        assert min(v.co.x for v in bpy.data.objects[details["cap"]].data.vertices) > 0
+        studio = native("product_studio", target="Measured")
+        assert len(studio["lights"]) == 4
+        assert all(
+            bpy.data.objects[n].data.shape == "RECTANGLE" for n in studio["lights"]
+        )
+        assert abs(bpy.data.objects[studio["backdrop"]].location.z - 3) < 1e-6
+        watts = [bpy.data.objects[n].data.energy for n in studio["lights"]]
+        for stops in (-1, -2):
+            tuned = native("product_studio", target="Measured", stops=stops)
+            assert tuned["lights"] == studio["lights"]
+            assert all(
+                abs(bpy.data.objects[n].data.energy - power * 2**stops) < 1e-5
+                for n, power in zip(tuned["lights"], watts)
+            )
+        for _ in range(2):
+            assert bpy.ops.ed.undo() == {"FINISHED"}
+        assert [bpy.data.objects[n].data.energy for n in studio["lights"]] == watts
+        assert bpy.ops.ed.undo() == {"FINISHED"}
+        assert studio["backdrop"] not in bpy.data.objects
+        assert bpy.ops.ed.undo() == {"FINISHED"}
+        assert not bpy.data.objects["Measured"].children
+        assert bpy.ops.ed.undo() == {"FINISHED"}
+        print("Bottle fill volume, cap contact, revisions, studio and undo passed")
         pointed = build("create_lathe", profile=[[0, 0], [1, 0], [1, 1], [0, 1.2]])
         topology = native("review_mesh", target=pointed.name)
         assert topology["non_manifold_edges"] == topology["degenerate_faces"] == 0
@@ -838,6 +970,78 @@ bpy.context.active_object.invalid_property"""
         print(
             "Advanced modeling, artwork, procedural shaders, checklist and mesh review passed"
         )
+        import runpy
+
+        runpy.run_path(
+            os.path.join(os.environ["KILN_TEST_ROOT"], "tests", "interior_smoke.py")
+        )["exercise"](native)
+        runpy.run_path(
+            os.path.join(os.environ["KILN_TEST_ROOT"], "tests", "scene_smoke.py")
+        )["exercise"](native)
+        runpy.run_path(
+            os.path.join(os.environ["KILN_TEST_ROOT"], "tests", "layout_smoke.py")
+        )["exercise"](native)
+        from kiln.engine.registry import REGISTRY
+
+        assert all(
+            spec.handler == "turn" or callable(tools_manager.tools.get(name))
+            for name, spec in REGISTRY.items()
+        )
+        from kiln.engine.render_manager import render_manager
+
+        with patch.object(
+            render_manager, "get_active_renders", return_value=["active"]
+        ):
+            stop = LLMRequestBuilder.build_openrouter_request(
+                bpy.context, "stop", mode="Agent"
+            )
+            assert "cancel_render" in {t["function"]["name"] for t in stop["tools"]}
+
+        # Exercise exact-path review, declines and a file appearing after review.
+        from pathlib import Path
+
+        path = Path(os.environ["TMPDIR"]) / "approved.glb"
+
+        def output_reply(turn):
+            if turn.rounds:
+                return reply(
+                    {"delta": {"content": "Finished."}, "finish_reason": "stop"}
+                )
+            fn = {
+                "name": "export_model",
+                "arguments": json.dumps({"path": str(path), "objects": ["Showcase"]}),
+            }
+            return reply(
+                {
+                    "delta": {"tool_calls": [{"function": fn}]},
+                    "finish_reason": "tool_calls",
+                }
+            )
+
+        client._open_response = output_reply
+        for decision in ("decline", "conflict", "approve"):
+            ui_manager.handle_message_send("Export Showcase as GLB")
+            pump(lambda: main.review or not ui_manager._is_generating)
+            assert (
+                main.review
+                and main.review[0] == "Export model?"
+                and str(path) in main.review[1]
+            ), main.review
+            assert not path.exists()
+            if decision == "conflict":
+                path.write_bytes(b"sentinel")
+            ui_manager.components[
+                "decline" if decision == "decline" else "approve"
+            ]._trigger_click()
+            pump(lambda: not ui_manager._is_generating)
+            if decision == "decline":
+                assert not path.exists()
+            elif decision == "conflict":
+                assert path.read_bytes() == b"sentinel"
+                path = path.with_name("new.glb")
+            else:
+                assert path.read_bytes()[:4] == b"glTF"
+        print("Export approval, decline, path conflict and registry checks passed")
         local = config_storage.load_provider_config()
         local["api_key"] = "local-test"
         config_storage.save_provider_config(local)

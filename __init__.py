@@ -10,9 +10,7 @@ bl_info = {
     "category": "Development",
 }
 
-# Single source of truth for the version string. Keep in sync with the
-# bl_info version tuple above (Blender requires bl_info to be a literal).
-KILN_VERSION = "0.3.0"
+KILN_VERSION = ".".join(map(str, bl_info["version"]))
 
 import bpy
 from bpy.app.handlers import persistent
@@ -49,6 +47,8 @@ find_related = api.find_related
 
 @persistent
 def load_auth_and_settings_on_file_load(file):
+    from .utils import checkpoints
+    checkpoints.clear()
     try:
         if bpy.context.scene:
             settings_manager.initialize_settings(bpy.context)
@@ -80,7 +80,9 @@ def strip_chat_history_on_save_pre(context):
     """Park chat messages out of the scene so saved .blend files stay lean."""
     global _chat_history_backup
     try:
-        scene = getattr(context, "scene", None) or getattr(bpy.context, "scene", None)
+        # Blender passes the destination path to save handlers.
+        context = context if hasattr(context, "scene") else bpy.context
+        scene = getattr(context, "scene", None)
         if scene is None:
             return
         history_manager._persist(context)
@@ -99,6 +101,7 @@ def restore_chat_history_on_save_post(context):
     if not _chat_history_backup:
         return
     try:
+        context = context if hasattr(context, "scene") else bpy.context
         history_manager.replace_messages(context, _chat_history_backup)
     except Exception as e:
         logger.error(f"Failed to restore chat history after save: {str(e)}")

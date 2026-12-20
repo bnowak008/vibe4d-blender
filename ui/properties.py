@@ -150,6 +150,7 @@ def register_properties():
         min=0
     )
 
+    Scene.kiln_undo_token = StringProperty(options={"HIDDEN", "SKIP_SAVE"})
     Scene.kiln_current_chat_id = StringProperty(
         name="Current Chat ID",
         description="Current chat identifier",
@@ -343,7 +344,7 @@ def unregister_properties():
         'kiln_guide_content', 'kiln_last_error', 'kiln_console_output',
         'kiln_is_generating', 'kiln_execution_pending',
         'kiln_chat_messages', 'kiln_chat_messages_index',
-        'kiln_current_chat_id', 'kiln_current_text_input',
+        'kiln_undo_token', 'kiln_current_chat_id', 'kiln_current_text_input',
         'kiln_custom_instruction',
         'kiln_ui_active', 'kiln_ui_viewport_config', 'kiln_ui_current_view',
         'kiln_ui_conversation_state', 'kiln_ui_layout_version', 'kiln_ui_area_markers',

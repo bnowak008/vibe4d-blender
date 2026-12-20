@@ -3,7 +3,6 @@ import bpy
 from . import auth
 from . import base
 from . import debug_console
-from . import dev_reload
 from . import execution
 from . import history
 from . import instructions
@@ -11,7 +10,9 @@ from . import keymap
 from . import model_selector
 from . import ui
 
-classes = []
+from ..ui.advanced.reference import KILN_OT_ReferenceImage
+
+classes = [KILN_OT_ReferenceImage]
 classes.extend(base.classes)
 classes.extend(auth.classes)
 # debug_console has its own register/unregister for properties
@@ -20,7 +21,9 @@ classes.extend(execution.classes)
 classes.extend(history.classes)
 classes.extend(model_selector.classes)
 classes.extend(ui.classes)
-classes.extend(dev_reload.classes)
+if keymap.DEV_RELOAD:
+    from . import dev_reload
+    classes.extend(dev_reload.classes)
 
 __all__ = ['classes']
 

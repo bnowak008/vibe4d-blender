@@ -13,7 +13,8 @@ Implements backend tools that can be called by the AI assistant:
 
 import bpy
 from functools import partial
-from .build_tools import TOOLS, build
+from .build_tools import build
+from .registry import REGISTRY
 import gpu
 from gpu.types import GPUTexture
 import base64
@@ -34,26 +35,10 @@ class ToolsManager:
 
     def __init__(self):
         self.tools = {
-            **{name: partial(build, name) for name in TOOLS},
-            "execute": self._execute_tool,
-            "edit_selected": self._edit_selected,
-            "scene_context": self._scene_context_tool,
-            "viewport": self._viewport_tool,
-            "add_viewport_render": self._viewport_tool,
-            "see_viewport": self._viewport_tool,
-            "see_render": self._see_render_tool,
-            "render_async": self._render_async_tool,
-            "get_render_result": self._get_render_result_tool,
-            "cancel_render": self._cancel_render_tool,
-            "list_active_renders": self._list_active_renders_tool,
-            "list_objects": self._list_objects_tool,
-            "get_object": self._get_object_tool,
-            "list_materials": self._list_materials_tool,
-            "get_material": self._get_material_tool,
-            "scene_hierarchy": self._scene_hierarchy_tool,
-            "find_related": self._find_related_tool,
-            "api_introspect": self._api_introspect_tool,
+            name: partial(build,name) if spec.handler=="build" else getattr(self,spec.handler)
+            for name,spec in REGISTRY.items() if spec.handler!="turn"
         }
+        self.tools.update(add_viewport_render=self._viewport_tool,see_viewport=self._viewport_tool)
 
         render_manager.register_handlers()
 
@@ -94,7 +79,7 @@ class ToolsManager:
             return False, "RGB values must be between 0 and 1"
         result = bpy.ops.kiln.edit_selected("EXEC_DEFAULT", True, target=target, action=action, value=value)
         if "FINISHED" not in result:
-            return False, "Select an editable object in Object Mode. Color requires a single-user mesh."
+            return False, "Use move_object with target and location for unselected root meshes. edit_selected requires a selected editable object in Object Mode. Color requires a single-user mesh."
         obj = context.scene.objects[target]
         actual = (obj.active_material.diffuse_color[:3] if action == "color"
                   else list(getattr(obj, action)))
@@ -122,7 +107,11 @@ class ToolsManager:
             if not prepare_success:
                 return False, {"result": prepare_error or "Code preparation failed"}
 
+            from . import assets
+            before=set(context.scene.objects)
             success, error = code_executor.execute_code(context)
+            if success:
+                assets.created(context,before)
 
             if success:
 
@@ -777,6 +766,8 @@ class ToolsManager:
             }
 
             if obj.type == "MESH":
+                from .interiors import describe
+                obj_data.update(describe(obj))
                 obj_data["data"] = self._extract_mesh_data(obj)
             elif obj.type == "LIGHT":
                 obj_data["data"] = self._extract_light_data(obj)

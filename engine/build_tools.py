@@ -3,7 +3,7 @@
 import json
 import math
 
-from . import modeling
+from . import modeling, bottle, animation, interiors, layout_tools
 
 import bmesh
 import bpy
@@ -11,263 +11,8 @@ from mathutils import Vector, Matrix
 from bpy_extras.object_utils import world_to_camera_view
 
 
-def number(low, high):
-    return {"type": "number", "minimum": low, "maximum": high}
-
-
-def triple(low, high, description):
-    return {
-        "type": "array",
-        "items": number(low, high),
-        "minItems": 3,
-        "maxItems": 3,
-        "description": description,
-    }
-
-
-def schema(name, description, properties, required=(), placement=True):
-    return {
-        "type": "function",
-        "function": {
-            "name": name,
-            "description": description,
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    **(
-                        {
-                            "name": {
-                                "type": "string",
-                                "description": "Optional new object name",
-                            },
-                            "location": triple(-100000, 100000, "World XYZ"),
-                        }
-                        if placement
-                        else {}
-                    ),
-                    **properties,
-                },
-                "required": list(required),
-                "additionalProperties": False,
-            },
-        },
-    }
-
-
-RGB = triple(0, 1, "Linear RGB")
-AIM = triple(
-    -100000, 100000, "World XYZ to face. Defaults to selection center or origin."
-)
-TARGET = {"type": "string", "description": "Exact mesh object name"}
-FINISHES = {
-    "glass": ((1, 1, 1), 0, 0.055),
-    "gold": ((1, 0.71, 0.29), 1, 0.22),
-    "steel": ((0.56, 0.59, 0.62), 1, 0.28),
-    "paper": ((0.96, 0.93, 0.85), 0, 0.75),
-    "ceramic": ((0.92, 0.91, 0.88), 0, 0.18),
-    "plastic": ((0.6, 0.6, 0.6), 0, 0.32),
-    "matte": ((0.5, 0.5, 0.5), 0, 0.85),
-}
-SCHEMAS = [
-    schema(
-        "update_plan",
-        "For multi-stage builds, publish the full ordered checklist. completed counts verified steps from the start. Repeat with updated count at milestones.",
-        {
-            "steps": {
-                "type": "array",
-                "items": {"type": "string", "maxLength": 90},
-                "minItems": 1,
-                "maxItems": 10,
-            },
-            "completed": {"type": "integer", "minimum": 0, "maximum": 10},
-        },
-        ["steps", "completed"],
-        placement=False,
-    ),
-    schema(
-        "review_mesh",
-        "Inspect evaluated topology, materials, dimensions and camera fit. Open edges can be intentional.",
-        {"target": TARGET},
-        ["target"],
-        placement=False,
-    ),
-    schema(
-        "modify_mesh",
-        "Edit a named mesh. Extrude base face along normal by distance (default highest face). Array uses local offset. Boolean sets cutter to wire display and hides it in renders. Other actions add modifiers.",
-        {
-            "target": TARGET,
-            "action": {
-                "type": "string",
-                "enum": ["extrude", "array", "bevel", "subdivide", "boolean"],
-            },
-            "face": {"type": "integer", "minimum": 0, "maximum": 10000000},
-            "distance": number(-10000, 10000),
-            "width": number(0.000001, 1000),
-            "offset": triple(-10000, 10000, "Array step XYZ"),
-            "count": {"type": "integer", "minimum": 2, "maximum": 64},
-            "levels": {"type": "integer", "minimum": 1, "maximum": 3},
-            "cutter": TARGET,
-            "operation": {
-                "type": "string",
-                "enum": ["UNION", "DIFFERENCE", "INTERSECT"],
-            },
-        },
-        ["target", "action"],
-        placement=False,
-    ),
-    schema(
-        "create_curve",
-        "Editable tube along local XYZ points for handles, cables and trim.",
-        {
-            "points": {
-                "type": "array",
-                "items": triple(-10000, 10000, "XYZ"),
-                "minItems": 2,
-                "maxItems": 64,
-            },
-            "style": {"type": "string", "enum": ["POLY", "BEZIER"]},
-            "color": RGB,
-            "radius": number(0.00001, 1000),
-        },
-        ["points", "radius"],
-    ),
-    schema(
-        "create_lathe",
-        "Revolve a bottom-to-top [radius,z] profile around Z, cap both ends. Optional flutes for ribbed caps, knobs or columns.",
-        {
-            "profile": {
-                "type": "array",
-                "minItems": 2,
-                "maxItems": 64,
-                "items": {
-                    "type": "array",
-                    "minItems": 2,
-                    "maxItems": 2,
-                    "items": number(-10000, 10000),
-                },
-            },
-            "flutes": {"type": "integer", "minimum": 0, "maximum": 64},
-            "color": RGB,
-            "metallic": number(0, 1),
-            "roughness": number(0, 1),
-        },
-        ["profile"],
-    ),
-    schema(
-        "set_material",
-        "Replace the active material slot of one named mesh with a new Principled finish. Other slots and shared materials stay intact.",
-        {
-            "target": TARGET,
-            "preset": {"type": "string", "enum": list(FINISHES)},
-            "color": RGB,
-            "metallic": number(0, 1),
-            "roughness": number(0, 1),
-            "transmission": number(0, 1),
-            "ior": number(1, 3),
-            "coat": number(0, 1),
-            "surface": {
-                "type": "string",
-                "enum": [
-                    "smooth",
-                    "grain",
-                    "brushed",
-                    "scratches",
-                    "fingerprints",
-                    "smudges",
-                ],
-            },
-            "strength": number(0, 1),
-            "texture_scale": number(0.1, 500),
-        },
-        ["target", "preset"],
-        placement=False,
-    ),
-    schema(
-        "add_label",
-        "Create or revise a curved label on a cylindrical mesh. Same slot replaces its artwork in place, retaining unspecified settings. Local -Y front, local dimensions. Use center_z to move it.",
-        {
-            "target": TARGET,
-            "slot": {
-                "type": "string",
-                "enum": ["body", "neck", "back"],
-                "description": "Default body. Set radius and center_z explicitly for neck.",
-            },
-            "text": {"type": "string", "maxLength": 120},
-            "height": number(0.0001, 1000),
-            "radius": number(0.0001, 1000),
-            "center_z": number(-10000, 10000),
-            "arc_degrees": number(20, 360),
-            "rotation_degrees": number(-360, 360),
-            "paper_color": RGB,
-            "ink_color": RGB,
-            "subtitle": {"type": "string", "maxLength": 64},
-            "tracking": number(0.85, 1.6),
-            "emblem": {"type": "string", "enum": ["none", "star", "diamond", "seal"]},
-            "border": {"type": "string", "enum": ["none", "double"]},
-            "accent_color": RGB,
-        },
-        ["target", "text"],
-        placement=False,
-    ),
-    schema(
-        "frame_camera",
-        "Frame a named mesh and its children. Reuse the render camera (or named camera), creating only if absent. Sets active. Direction points from subject toward camera.",
-        {
-            "target": TARGET,
-            "camera": {"type": "string"},
-            "lens_mm": number(10, 300),
-            "direction": triple(-10000, 10000, "Default [0,-1,0.12]"),
-            "margin": number(1, 3),
-        },
-        ["target"],
-        placement=False,
-    ),
-    schema(
-        "create_vessel",
-        "Create and select a smooth hollow glass vessel with open mouth, rounded lip, thick base and transmissive material. Location is base center. Defaults to a 0.23 high, 0.066 diameter longneck bottle in Blender units. No label, cap or liquid.",
-        {
-            "style": {"type": "string", "enum": ["bottle", "jar", "vase"]},
-            "height": number(0.001, 1000),
-            "diameter": number(0.001, 1000),
-            "color": RGB,
-            "roughness": number(0, 1),
-        },
-    ),
-    schema(
-        "create_primitive",
-        "Create and select one mesh at location (default origin). Optional new Principled material. Returns its actual name.",
-        {
-            "shape": {
-                "type": "string",
-                "enum": ["cube", "sphere", "cylinder", "cone", "plane"],
-            },
-            "dimensions": triple(
-                0, 10000, "Positive XYZ sizes, default [2,2,2]. Plane ignores Z."
-            ),
-            "bevel": number(0, 1000),
-            "color": RGB,
-            "roughness": number(0, 1),
-            "metallic": number(0, 1),
-        },
-        ["shape"],
-    ),
-    schema(
-        "add_area_light",
-        "Add a square area light aimed at a point. Defaults to a key light above the selection. Keeps selection.",
-        {
-            "aim_at": AIM,
-            "color": RGB,
-            "power": number(0, 1000000),
-            "size": number(0.001, 10000),
-        },
-    ),
-    schema(
-        "add_camera",
-        "Add an aimed camera. Omit location and aim_at to frame selected meshes automatically. Always preserves the selection and render camera.",
-        {"aim_at": AIM, "lens_mm": number(1, 1000)},
-    ),
-]
-TOOLS = {s["function"]["name"]: s["function"]["parameters"] for s in SCHEMAS}
+from .registry import TOOLS, FINISHES
+from . import scene_ops
 
 
 def validate_value(key, value, spec):
@@ -286,9 +31,11 @@ def validate_value(key, value, spec):
             not isinstance(value, list)
             or not spec["minItems"] <= len(value) <= spec["maxItems"]
         ):
-            raise ValueError(f"{key} has an invalid item count")
-        for item in value:
-            validate_value(key, item, spec["items"])
+            low, high = spec["minItems"], spec["maxItems"]
+            expected = str(low) if low == high else f"{low} to {high}"
+            raise ValueError(f"{key} must be an array of {expected} items")
+        for index, item in enumerate(value):
+            validate_value(f"{key}[{index}]", item, spec["items"])
     elif not isinstance(value, str) or not value.strip() or "\0" in value:
         raise ValueError(f"Invalid {key}")
     if "maxLength" in spec and len(value) > spec["maxLength"]:
@@ -356,81 +103,8 @@ def vessel_geometry(mesh, args):
     style = args.get("style", "bottle")
     radius = args.get("diameter", 0.066) / 2
     height = args.get("height", 0.23)
-    neck, shoulder, throat = {
-        "bottle": (0.37, 0.54, 0.81),
-        "jar": (0.86, 0.8, 0.91),
-        "vase": (0.53, 0.35, 0.86),
-    }[style]
-    # Coordinates are fractions of body radius and overall height.
-    profile = [
-        (0.22, 0.024),
-        (0.55, 0.016),
-        (0.79, 0.002),
-        (0.85, 0),
-        (0.89, 0),
-        (0.935, 0.003),
-        (0.97, 0.01),
-        (0.992, 0.022),
-        (1, 0.038),
-        (1, 0.055),
-        (0.996, 0.07),
-        (0.996, shoulder),
-    ]
-    for i in range(1, 25):
-        t = i / 24
-        blend = t * t * (3 - 2 * t)
-        profile.append(
-            (0.996 + (neck - 0.996) * blend, shoulder + (throat - shoulder) * t)
-        )
-    inner = [(r - 0.065, z) for r, z in reversed(profile[10:])]
-    profile.extend(
-        [
-            (neck, 0.926),
-            (neck + 0.012, 0.932),
-            (neck + 0.037, 0.938),
-            (neck + 0.04, 0.944),
-            (neck + 0.011, 0.953),
-            (neck + 0.01, 0.965),
-            (neck + 0.07, 0.975),
-            (neck + 0.079, 0.982),
-            (neck + 0.079, 0.99),
-            (neck + 0.061, 0.997),
-            (neck + 0.036, 1),
-            (neck - 0.031, 1),
-            (neck - 0.056, 0.997),
-            (neck - 0.065, 0.991),
-            (neck - 0.065, 0.926),
-        ]
-    )
-    # Trace the inside in reverse, down to a raised interior floor.
-    profile.extend(inner)
-    profile.extend(
-        [
-            (0.925, 0.055),
-            (0.908, 0.043),
-            (0.872, 0.035),
-            (0.79, 0.032),
-            (0.55, 0.044),
-            (0.22, 0.052),
-        ]
-    )
-    segments = 96
-    circle = [
-        (math.cos(math.tau * i / segments), math.sin(math.tau * i / segments))
-        for i in range(segments)
-    ]
-    verts = [(0, 0, height * 0.025)]
-    faces = []
-    for r, z in profile:
-        ring = len(verts)
-        verts.extend((x * r * radius, y * r * radius, z * height) for x, y in circle)
-        for i in range(segments):
-            a, b = ring + i, ring + (i + 1) % segments
-            faces.append((0, b, a) if ring == 1 else (a - segments, b - segments, b, a))
-    center = len(verts)
-    verts.append((0, 0, height * 0.053))
-    for i in range(segments):
-        faces.append((ring + i, ring + (i + 1) % segments, center))
+    profile = bottle.vessel_profile(style, radius, height)
+    verts, faces = bottle.revolve(profile, bottle.SEGMENTS)
     mesh.from_pydata(verts, [], faces)
     for face in mesh.polygons:
         face.use_smooth = True
@@ -532,6 +206,18 @@ def label_geometry(mesh, args, target, context):
     radius = args.get("radius", max(abs(v[0]) for v in bounds) * 1.01)
     height = args.get("height", (high - low) * 0.31)
     z = args.get("center_z", low + (high - low) * 0.31)
+    if (
+        "center_z" not in args
+        and "height" not in args
+        and args.get("slot", "body") == "body"
+    ):
+        for child in target.children:
+            if (
+                child.get("kiln_part") == "Liquid"
+                and 0.27 * high < child.data.get("level_z", 0) < 0.48 * high
+            ):
+                height = min(0.17 * high, child.data["level_z"] - 0.14 * high)
+                z = 0.095 * high + height / 2
     if min(radius, height) < 0.00001:
         raise ValueError("Supply positive label radius and height")
     arc = math.radians(args.get("arc_degrees", 240))
@@ -580,6 +266,36 @@ def label_geometry(mesh, args, target, context):
                 )
             )
             faces.append((center, center + 1 + i, center + 1 + (i + 1) % count))
+
+        if logo == "seal":
+            # A cut foil rosette with negative space around the central medallion.
+            for i in range(96):
+                t = i * math.tau / 96
+                outer = size * (1.33 + 0.085 * math.cos(16 * t))
+                start = len(verts)
+                for r in (1.10 * size, outer):
+                    verts.append(
+                        point(
+                            math.cos(t) * r / radius,
+                            height * 0.29 + math.sin(t) * r,
+                            radius * 1.006,
+                        )
+                    )
+                prev = start - 2 if i else start + 190
+                faces.append((prev, prev + 1, start + 1, start))
+            for side in (-1, 1):
+                for j in range(2):
+                    for i in range(49):
+                        u = i / 48
+                        x = side * (size * 1.65 + (width * 0.42 - size * 1.65) * u)
+                        y = height * 0.29 + (0.5 - j) * size * 0.48 * (1 - u)
+                        h = 0.045 * size * (1 - 0.85 * u)
+                        start = len(verts)
+                        for offset in (-h, h):
+                            verts.append(point(x / radius, y + offset, radius * 1.005))
+                        if i:
+                            face = (start - 2, start, start + 1, start - 1)
+                            faces.append(face if side == 1 else face[::-1])
 
     def strip(low, high, r):
         for i in range(129):
@@ -661,12 +377,140 @@ def subject_bounds(context, target):
     return points
 
 
+def studio_lights(target, context):
+    return [
+        o
+        for o in context.scene.objects
+        if o.type == "LIGHT" and o.get("kiln_studio_target") == target
+    ]
+
+
+def tune_studio(target, context, stops):
+    lights = studio_lights(target, context)
+    if len(lights) != 4 or any(
+        o.data.type != "AREA"
+        or not o.data.is_editable
+        or o.data.users != 1
+        or o.data.animation_data
+        or not o.get("kiln_base_watts")
+        for o in lights
+    ):
+        raise ValueError(
+            "Need four original, editable Kiln studio lights without shared or animated data"
+        )
+    before = [o.data.energy for o in lights]
+    try:
+        for o in lights:
+            o.data.energy = o["kiln_base_watts"] * 2**stops
+    except Exception:
+        for o, power in zip(lights, before):
+            o.data.energy = power
+        raise
+
+
+def product_studio(target, context, color, stops=0):
+    """One seamless sweep and four softboxes scaled to the subject."""
+    if any(o.get("kiln_studio_target") == target for o in context.scene.objects):
+        raise ValueError(
+            "This subject already has a Kiln studio. Reuse the existing lights."
+        )
+    points = subject_bounds(context, target)
+    lo, hi = (Vector([f(axis) for axis in zip(*points)]) for f in (min, max))
+    scale = max(hi - lo) / 0.23
+    if not 0.001 < scale < 1000:
+        raise ValueError("Choose a product with a nonzero height or width")
+    base = (lo + hi) / 2
+    base.z = lo.z
+
+    def position(x, y, z):
+        return base + Vector((x, y, z)) * scale
+
+    path = [(-2, 0)]
+    for i in range(33):
+        angle = math.pi * i / 64
+        path.append((0.40 + 0.25 * math.sin(angle), 0.25 * (1 - math.cos(angle))))
+    path.append((0.65, 1.5))
+    verts = [(x * scale, y * scale, z * scale) for y, z in path for x in (-2, 2)]
+    faces = [(i, i + 1, i + 3, i + 2) for i in range(0, len(verts) - 2, 2)]
+    objects = []
+    blocks = []
+    try:
+        mesh = bpy.data.meshes.new("Kiln Sweep")
+        blocks.append((bpy.data.meshes, mesh))
+        mesh.from_pydata(verts, [], faces)
+        mesh.update()
+        for face in mesh.polygons:
+            face.use_smooth = True
+        mat = bpy.data.materials.new("Kiln Studio Paper")
+        blocks.append((bpy.data.materials, mat))
+        material_settings(mat, dict(color=color, roughness=0.44))
+        mesh.materials.append(mat)
+        sweep = bpy.data.objects.new("Kiln Sweep", mesh)
+        objects.append(sweep)
+        sweep.location = base
+        sweep["kiln_studio_target"] = target
+        for name, xyz, width, height, watts, tint in (
+            ("Key", (-0.22, -0.14, 0.215), 0.095, 0.32, 0.69, (1, 0.93, 0.82)),
+            ("Rim", (0.23, 0.12, 0.215), 0.055, 0.30, 1.15, (1, 1, 1)),
+            ("Backdrop", (-0.08, 0.31, 0.25), 0.42, 0.4, 3.2, (1, 0.88, 0.67)),
+            ("Fill", (0.05, -0.30, 0.34), 0.23, 0.15, 0.23, (1, 1, 1)),
+        ):
+            data = bpy.data.lights.new("Kiln " + name, "AREA")
+            blocks.append((bpy.data.lights, data))
+            data.shape = "RECTANGLE"
+            data.size = width * scale
+            data.size_y = height * scale
+            data.energy = watts * scale**2
+            data.color = tint
+            lamp = bpy.data.objects.new(data.name, data)
+            lamp["kiln_studio_target"] = target
+            lamp["kiln_base_watts"] = data.energy
+            data.energy *= 2**stops
+            objects.append(lamp)
+            aim(
+                lamp,
+                dict(
+                    location=position(*xyz),
+                    aim_at=(
+                        position(0, 0.65, 0.13)
+                        if name == "Backdrop"
+                        else position(0, 0, 0.1)
+                    ),
+                ),
+                context,
+                [],
+            )
+        for item in objects:
+            context.collection.objects.link(item)
+        context.view_layer.update()
+        if not all(item.visible_get() for item in objects):
+            raise ValueError("Choose a visible collection for the studio")
+    except Exception:
+        for item in objects:
+            bpy.data.objects.remove(item, do_unlink=True)
+        for collection, block in blocks:
+            collection.remove(block)
+        raise
+
+
+def framing_bounds(context, args, target):
+    points = subject_bounds(context, target)
+    for name in dict.fromkeys(args.get("include", [])):
+        if name != target.name:
+            points.extend(
+                subject_bounds(context, mesh_target(context, {"target": name}))
+            )
+    return points
+
+
 def frame_camera(context, args, target):
     camera = context.scene.camera
     if "camera" in args:
         camera = context.view_layer.objects.get(args["camera"])
-        if not camera or camera.type != "CAMERA":
-            raise ValueError("Unknown camera")
+        if not camera and (context.scene.camera or args["camera"] in bpy.data.objects):
+            raise ValueError("Unknown camera. Omit camera to reuse the active camera.")
+        if camera and camera.type != "CAMERA":
+            raise ValueError("That name belongs to a non-camera object.")
     if camera and (
         not camera.is_editable
         or not camera.data.is_editable
@@ -687,8 +531,26 @@ def frame_camera(context, args, target):
     temp = bpy.data.objects.new("Kiln Camera", data)
     try:
         data.lens = args.get("lens_mm", 55)
-        aim(temp, args, context, subject_bounds(context, target))
+        if args.get("composition") == "auto" and "direction" not in args:
+            names = dict.fromkeys([target.name, *args.get("include", [])])
+            groups = [
+                subject_bounds(context, mesh_target(context, {"target": name}))
+                for name in names
+            ]
+            args = dict(args, direction=layout_tools.compose(groups))
+        aim(temp, args, context, framing_bounds(context, args, target))
         if camera:
+            from .assets import revising
+
+            if revising():
+                from .refinement import protect_framing
+
+                temp.matrix_world = Matrix.LocRotScale(
+                    temp.location, temp.rotation_euler, None
+                )
+                protect_framing(
+                    context, [target.name, *args.get("include", [])], camera, temp
+                )
             camera.matrix_world = Matrix.LocRotScale(
                 temp.location, temp.rotation_euler, None
             )
@@ -696,6 +558,8 @@ def frame_camera(context, args, target):
             camera.data.clip_start = data.clip_start
             camera.data.clip_end = data.clip_end
         else:
+            if "camera" in args:
+                temp.name = args["camera"]
             context.collection.objects.link(temp)
             camera = temp
         context.scene.camera = camera
@@ -730,6 +594,8 @@ def material_settings(mat, args, glass=False):
     ):
         shader.inputs[key].default_value = value
     modeling.surface(mat, shader, args)
+    modeling.natural_finish(mat, shader, args)
+    modeling.layered_finish(mat, shader, args)
 
 
 def selected_bounds(context):
@@ -755,19 +621,24 @@ def aim(obj, args, context, points=None):
     elif obj.type == "LIGHT":
         obj.location = target + Vector((4, -4, 6))
     else:
-        # Fit a sphere enclosing all selected bounds to the narrower camera angle.
-        radius = max(((p - target).length for p in points), default=1.0)
-        frame = obj.data.view_frame(scene=context.scene)
-        angle = math.atan(min(abs(frame[0].x), abs(frame[0].y)) / abs(frame[0].z))
-        distance = args.get("margin", 1.15) * max(radius, 0.01) / math.sin(angle)
-        obj.location = (
-            target
-            + Vector(
-                args.get("direction", (0, -1, 0.12) if "target" in args else (4, -6, 3))
-            ).normalized()
-            * distance
+        # Solve the horizontal and vertical frustum inequalities for each
+        # evaluated corner. A single enclosing sphere wastes portrait space.
+        axis = Vector(
+            args.get("direction", (0, -1, 0.12) if "target" in args else (4, -6, 3))
+        ).normalized()
+        corner = obj.data.view_frame(scene=context.scene)[0]
+        sx, sy = abs(corner.x / corner.z), abs(corner.y / corner.z)
+        inverse = (-axis).to_track_quat("-Z", "Y").inverted()
+        local = [inverse @ (point - target) for point in points]
+        margin = args.get("margin", 1.15)
+        distance = max(
+            (v.z + max(abs(v.x) / sx, abs(v.y) / sy) * margin for v in local),
+            default=margin / min(sx, sy),
         )
-        obj.data.clip_start = min(0.1, distance / 100)
+        nearest = max((v.z for v in local), default=0)
+        distance = max(distance * 1.0001, nearest + 0.001, 0.01)
+        obj.location = target + axis * distance
+        obj.data.clip_start = min(0.1, (distance - nearest) * 0.5)
         obj.data.clip_end = max(1000, distance * 3)
     direction = target - obj.location
     if direction.length < 1e-5:
@@ -784,10 +655,80 @@ class KILN_OT_build(bpy.types.Operator):
     payload: bpy.props.StringProperty()
 
     def execute(self, context):
+        from . import assets
+
+        before = set(context.scene.objects)
+        status = self._apply(context)
+        if "FINISHED" in status:
+            assets.created(context, before)
+        return status
+
+    def _apply(self, context):
         data = obj = mat = ink = accent = None
         try:
             args = json.loads(self.payload)
             validate(self.tool, args, context)
+            if self.tool in interiors.TOOLS:
+                interiors.build(self.tool, args, context, material_settings, validate)
+                return {"FINISHED"}
+            if self.tool == "turntable":
+                target = mesh_target(context, args)
+                animation.orbit(
+                    context, target, args, subject_bounds(context, target), aim
+                )
+                return {"FINISHED"}
+            if self.tool == "keyframe_transform":
+                animation.transform(
+                    context, scene_ops.lookup(context, args["target"]), args
+                )
+                return {"FINISHED"}
+            if self.tool == "product_studio":
+                target = mesh_target(context, args)
+                if studio_lights(target, context):
+                    if "stops" not in args or "color" in args:
+                        raise ValueError(
+                            "Existing studio. Supply target and absolute stops only to adjust power."
+                        )
+                    tune_studio(target, context, args["stops"])
+                else:
+                    product_studio(
+                        target,
+                        context,
+                        args.get("color", [0.38, 0.32, 0.25]),
+                        args.get("stops", 0),
+                    )
+                return {"FINISHED"}
+            if self.tool == "bottle_details":
+                bottle.finish(
+                    mesh_target(context, args), args, context, material_settings
+                )
+                return {"FINISHED"}
+            if self.tool in scene_ops.EDITS:
+                scene_ops.edit(self.tool, args, context)
+                return {"FINISHED"}
+            if self.tool in ("geometry_pattern", "surface_relief"):
+                layout_tools.procedural(mesh_target(context, args), args, context)
+                return {"FINISHED"}
+            if self.tool == "move_object":
+                layout_tools.move(mesh_target(context, args), args["location"], context)
+                return {"FINISHED"}
+            if self.tool == "mount_part":
+                layout_tools.mount(
+                    mesh_target(context, args),
+                    mesh_target(context, {"target": args["host"]}),
+                    args,
+                    context,
+                )
+                return {"FINISHED"}
+            if self.tool == "place_relative":
+                layout_tools.place(
+                    mesh_target(context, args),
+                    mesh_target(context, {"target": args["reference"]}),
+                    args,
+                    context,
+                    subject_bounds,
+                )
+                return {"FINISHED"}
             if self.tool == "modify_mesh":
                 modeling.modify(mesh_target(context, args), args, context)
                 return {"FINISHED"}
@@ -805,7 +746,18 @@ class KILN_OT_build(bpy.types.Operator):
                 else args.get("shape", self.tool.partition("_")[2])
             )
             name = args.get("name", "Kiln " + kind.replace("_", " ").title())
-            if self.tool == "create_curve":
+            if self.tool == "reference_mesh":
+                from .reference_mesh import populate
+
+                collection = bpy.data.meshes
+                data = collection.new(name)
+                mat = bpy.data.materials.new(name + " Reference")
+                material_settings(mat, dict(roughness=0.55))
+                populate(data, mat)
+                data.materials.append(mat)
+                obj = bpy.data.objects.new(name, data)
+                obj.location = args.get("location", (0, 0, 0))
+            elif self.tool == "create_curve":
                 collection = bpy.data.curves
                 data = collection.new(name, "CURVE")
                 modeling.make_curve(data, args)
@@ -848,6 +800,9 @@ class KILN_OT_build(bpy.types.Operator):
                     {
                         "color": args.get("paper_color", (0.96, 0.93, 0.85)),
                         "roughness": 0.74,
+                        "surface": "grain",
+                        "strength": 0.15,
+                        "texture_scale": 260,
                     },
                 )
                 material_settings(
@@ -866,6 +821,8 @@ class KILN_OT_build(bpy.types.Operator):
                             "color": args.get("accent_color", (0.95, 0.59, 0.12)),
                             "metallic": 0.72,
                             "roughness": 0.23,
+                            "surface": "brushed",
+                            "strength": 0.12,
                         },
                     )
                     data.materials.append(accent)
@@ -877,11 +834,16 @@ class KILN_OT_build(bpy.types.Operator):
                     return {"FINISHED"}
                 obj = bpy.data.objects.new(data.name, data)
                 obj.parent = target
-            elif self.tool in ("create_primitive", "create_lathe") or glass:
+            elif (
+                self.tool in ("create_primitive", "create_lathe", "create_loft")
+                or glass
+            ):
                 collection = bpy.data.meshes
                 data = collection.new(name)
                 if glass:
                     vessel_geometry(data, args)
+                elif self.tool == "create_loft":
+                    modeling.loft(data, args)
                 elif self.tool == "create_lathe":
                     lathe_geometry(data, args)
                 else:
@@ -891,7 +853,7 @@ class KILN_OT_build(bpy.types.Operator):
                 if args.get("bevel"):
                     modifier = obj.modifiers.new("Kiln Bevel", "BEVEL")
                     modifier.width = args["bevel"]
-                    modifier.segments = 3
+                    modifier.segments = 8
                 if glass or any(k in args for k in ("color", "roughness", "metallic")):
                     mat = bpy.data.materials.new(obj.name)
                     material_settings(mat, args, glass)
@@ -902,6 +864,9 @@ class KILN_OT_build(bpy.types.Operator):
                     data = collection.new(name, "AREA")
                     data.energy = args.get("power", 800)
                     data.size = args.get("size", 4)
+                    if "size_y" in args:
+                        data.shape = "RECTANGLE"
+                        data.size_y = args["size_y"]
                     data.color = args.get("color", (1, 1, 1))
                 else:
                     collection = bpy.data.cameras
@@ -939,22 +904,89 @@ class KILN_OT_build(bpy.types.Operator):
 
 def build(tool, args, context):
     try:
+        # Local models often use the creation tools' name field on frame_camera.
+        if tool == "frame_camera" and "name" in args:
+            args = dict(args)
+            name = args.pop("name")
+            if "camera" in args and args["camera"] != name:
+                raise ValueError("Supply only one camera name")
+            args["camera"] = name
         validate(tool, args, context)
+        if tool in {"render_still", "export_model"}:
+            return True, scene_ops.output(tool, args, context)
         if tool == "update_plan":
             if args["completed"] > len(args["steps"]):
                 raise ValueError("Completed count exceeds plan length")
             return True, args
+        if tool == "inspect_layout":
+            return True, layout_tools.inspect(
+                mesh_target(context, args),
+                mesh_target(context, {"target": args["reference"]}),
+                context,
+            )
         if tool == "review_mesh":
-            return True, modeling.review(mesh_target(context, args), context)
+            obj = mesh_target(context, args)
+            report = modeling.review(obj, context)
+            if obj.children:
+                report["assembly"] = layout_tools.assembly(obj, context)
+            return True, report
     except ValueError as exc:
         return False, str(exc)
+    if tool in scene_ops.EDITS:
+        return scene_ops.run_edit(tool, args, context)
     before = set(context.scene.objects)
     result = bpy.ops.kiln.build(
         "EXEC_DEFAULT", True, tool=tool, payload=json.dumps(args)
     )
     created = set(context.scene.objects) - before
     context.view_layer.update()
-    if "FINISHED" in result and tool in ("set_material", "modify_mesh"):
+    if "FINISHED" in result and tool == "turntable":
+        scene = context.scene
+        return True, dict(
+            object=args["target"],
+            camera=scene.camera.name,
+            rig=scene.camera.parent.name,
+            start=scene.frame_start,
+            end=scene.frame_end,
+        )
+    if "FINISHED" in result and tool == "keyframe_transform":
+        return True, dict(
+            object=args["target"],
+            channel=args["channel"],
+            frame=args["frame"],
+            value=args["value"],
+        )
+    if "FINISHED" in result and tool == "product_studio":
+        return True, dict(
+            object=args["target"],
+            stops=args.get("stops", 0),
+            lights=sorted(
+                o.name for o in studio_lights(mesh_target(context, args), context)
+            ),
+            backdrop=next(
+                (
+                    o.name
+                    for o in context.scene.objects
+                    if o.type == "MESH"
+                    and o.get("kiln_studio_target")
+                    == context.scene.objects[args["target"]]
+                ),
+                None,
+            ),
+        )
+    if "FINISHED" in result and tool == "bottle_details":
+        return True, bottle.receipt(mesh_target(context, args), args)
+    if "FINISHED" in result and tool in interiors.TOOLS and "revise" in args:
+        obj = context.view_layer.objects[args["revise"]]
+    elif "FINISHED" in result and tool in (
+        "set_material",
+        "modify_mesh",
+        "geometry_pattern",
+        "surface_relief",
+        "place_relative",
+        "mount_part",
+        "move_object",
+    ):
         obj = mesh_target(context, args)
     elif "FINISHED" in result and tool == "add_label":
         obj = label_for(mesh_target(context, args), args)
@@ -966,6 +998,32 @@ def build(tool, args, context):
     else:
         return False, "Unable to verify creation. Inspect the scene before continuing."
     info = {"object": obj.name, "type": obj.type, "location": list(obj.location)}
+    if tool == "mount_part":
+        info.update(
+            parent=obj.parent.name,
+            world_origin=list(obj.matrix_world.translation),
+            side=args["side"],
+            bounds_gap=args.get("gap", 0),
+            note="Aligned bounds, actual surface contact not verified.",
+        )
+        try:
+            info["assembly"] = layout_tools.assembly(obj.parent, context, obj)
+        except (RuntimeError, ValueError, ReferenceError) as exc:
+            info["assembly_warning"] = str(exc)
+        return True, info
+    if tool in ("move_object", "place_relative"):
+        info.update(
+            location=list(obj.matrix_world.translation),
+            parent=obj.parent.name if obj.parent else None,
+        )
+    if tool in ("geometry_pattern", "surface_relief", "place_relative", "move_object"):
+        evaluated = obj.evaluated_get(context.evaluated_depsgraph_get())
+        info.update(
+            vertices=len(evaluated.data.vertices),
+            dimensions=list(evaluated.dimensions),
+            modifiers=[m.name for m in obj.modifiers],
+        )
+        return True, info
     if tool == "modify_mesh":
         info.update(action=args["action"], **modeling.review(obj, context))
         return True, info
@@ -978,6 +1036,20 @@ def build(tool, args, context):
             selected=obj.select_get(),
             bevel=getattr(obj.modifiers[0], "width", 0) if obj.modifiers else 0,
         )
+        if tool in interiors.TOOLS:
+            info.update(
+                updated="revise" in args,
+                materials=[m.name for m in obj.data.materials],
+                **interiors.describe(obj),
+            )
+            if (
+                tool not in ("create_organic", "create_sweep")
+                and abs(info["base_z"]) > 1e-5
+            ):
+                info["placement_note"] = (
+                    "Base is offset from z=0. Check support or ground placement."
+                )
+
         if tool == "set_material":
             info["surface"] = args.get("surface", "smooth")
         if tool == "add_label":
@@ -1007,7 +1079,10 @@ def build(tool, args, context):
             )
     elif obj.type == "LIGHT":
         info.update(
-            power=obj.data.energy, size=obj.data.size, color=list(obj.data.color)
+            power=obj.data.energy,
+            size=obj.data.size,
+            size_y=obj.data.size_y if obj.data.shape == "RECTANGLE" else obj.data.size,
+            color=list(obj.data.color),
         )
     else:
         camera = context.scene.camera
@@ -1017,10 +1092,19 @@ def build(tool, args, context):
             render_camera=camera.name if camera else None,
         )
         points = (
-            subject_bounds(context, mesh_target(context, args))
+            framing_bounds(context, args, mesh_target(context, args))
             if tool == "frame_camera"
             else selected_bounds(context)
         )
+        if tool == "frame_camera":
+            try:
+                checks = layout_tools.part_checks(
+                    context, obj, mesh_target(context, args), args.get("include", [])
+                )
+                if checks:
+                    info["sampled_parts"] = checks
+            except (ValueError, RuntimeError, ReferenceError) as exc:
+                info["visibility_warning"] = str(exc)
         if points:
             projected = (world_to_camera_view(context.scene, obj, p) for p in points)
             info["selection_bounds_in_frame"] = all(

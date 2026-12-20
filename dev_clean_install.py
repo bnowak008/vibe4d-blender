@@ -138,6 +138,11 @@ def main():
     
     script_dir = Path(__file__).parent.resolve()
     
+    metadata = script_dir / "dist" / "BUILD_INFO.json"
+    if metadata.is_file():
+        print("Most recent packaged build (development installs use the working tree)")
+        print(metadata.read_text(encoding="utf-8"))
+
     # Find config directory (check Flatpak first, then standard)
     home = Path.home()
     flatpak_kiln_config = home / ".var" / "app" / "org.blender.Blender" / "config" / "blender" / "kiln"

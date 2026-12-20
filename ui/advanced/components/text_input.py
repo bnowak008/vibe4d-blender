@@ -1123,6 +1123,9 @@ class TextInput(UIComponent):
         try:
             import bpy
             clipboard_text = bpy.context.window_manager.clipboard
+            if not clipboard_text and getattr(self, "on_image_paste", None):
+                self.on_image_paste()
+                return True
             if clipboard_text:
                 self._save_state()
                 if self.selection.active:

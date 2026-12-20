@@ -231,7 +231,7 @@ class ImprovedUIFactory:
 
             return self.styles.get_different_role_message_gap()
 
-    def add_message_to_scrollview(self, components, text: str, is_ai_response: bool = False):
+    def add_message_to_scrollview(self, components, text: str, is_ai_response: bool = False, message_id=None):
         """Add message to the current view's scrollview."""
         if self.current_view == ViewState.MAIN:
 
@@ -252,6 +252,9 @@ class ImprovedUIFactory:
                 max_width -= message_scrollview.scrollbar_width
 
             message_component = MessageComponent(text, 0, 0, 100, 40)
+            if not is_ai_response:
+                message_component.prompt_id = message_id
+                message_component.on_revert = view.revert_prompt
 
             if is_ai_response:
 

@@ -1,10 +1,11 @@
 <!-- open-agent:generated -->
 # Workspace layout
 
-3 indexed files. Use list_dir / glob_search for paths not listed.
+4 indexed files. Use list_dir / glob_search for paths not listed.
 
 ## Directory tree
 
+README.md
 docs/
   local-first-build.md
   local-llm-review.md

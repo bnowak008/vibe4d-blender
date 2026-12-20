@@ -716,10 +716,14 @@ class LocalConfigStorage:
         return {
             "model": str(raw.get("model") or "").strip(),
             "manual_model": bool(raw.get("manual_model")),
+            "render_review_target": (raw["render_review_target"] if provider_type == PROVIDER_OPENAI_COMPAT
+                              and raw.get("model") and raw.get("render_review_target") == [base_url, raw["model"]]
+                              else None),
             "vision_target": (raw["vision_target"] if provider_type == PROVIDER_OPENAI_COMPAT
                               and raw.get("model") and raw.get("vision_target") == [base_url, raw["model"]]
                               else None),
             "fast_response": provider_type == PROVIDER_OPENAI_COMPAT and raw.get("fast_response") is True,
+            "quality": raw.get("quality") if raw.get("quality") in ("Draft","Standard","High","Ultra") else "Standard",
             "agent_permission": (raw.get("agent_permission")
                                  if raw.get("agent_permission") in AGENT_PERMISSIONS else "Standard"),
             "type": provider_type,

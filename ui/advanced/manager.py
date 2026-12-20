@@ -2,6 +2,7 @@
 Main UI manager that orchestrates the entire UI system.
 """
 
+import uuid
 import hashlib
 import json
 import logging
@@ -432,6 +433,9 @@ class UIManager:
                 model=selected, mode=self.factory.views[ViewState.MAIN].mode
             )
 
+            main=self.factory.views[ViewState.MAIN]
+            if main.reference:
+                main.reference.attach(request)
             self._conversation_tracking["chat"] = context.scene.kiln_current_chat_id
             self._openrouter_client = enhanced_openrouter_client
 
@@ -446,6 +450,8 @@ class UIManager:
                 on_pause=self._pause_rounds,
             )
 
+            if success and main.reference:
+                main.set_reference(None)
             if not success:
                 logger.error("Failed to start API generation")
                 self._handle_api_error("Failed to start generation")
@@ -566,6 +572,11 @@ class UIManager:
 
                     view = self.factory.views[ViewState.MAIN]
                     result = json.loads(tool_response_data["content"])
+                    if view.live_stats is not None:
+                        key="skipped" if result.get("skipped") else ("ok" if success else "failed")
+                        view.live_stats[key]+=1
+                        if tool_name=="render_still" and success:
+                            view.live_stats["views"]+=1
                     if view.show_failure(result, self._active_tool_components.get(call_id)):
                         self._cleanup_completed_tool_component(call_id)
                         self._tool_completion_blocks_created.add(call_id)
@@ -573,6 +584,16 @@ class UIManager:
                         self._add_thinking_placeholder()
                         self._selective_redraw()
                         return
+                    if tool_name == "render_still" and result.get("success") and not bpy.app.background:
+                        try:
+                            from .components.render_preview import RenderPreview
+                            scroll = view.get_message_scrollview()
+                            scroll.children.insert(0, RenderPreview())
+                            view._reflow_messages(scroll)
+                        except Exception as exc:
+                            logger.warning(f"Could not preview the completed render: {exc}")
+                    if tool_name == "update_plan" and result.get("success"):
+                        view.set_project_plan(result["data"])
                     detail = view.tool_detail(result)
                     completion_block = detail or self._get_tool_status_block(tool_name, "completed", success)
                     if completion_block:
@@ -909,6 +930,7 @@ class UIManager:
         """Reset UI state after generation completion or error."""
         view = self.factory.views[ViewState.MAIN]
         view.close_review()
+        view.set_stats(None)
         view.clear_pause()
         view.end_reasoning()
         for call_id in self._active_tool_components:
@@ -976,6 +998,7 @@ class UIManager:
         """Start tracking a new conversation turn."""
         self._conversation_tracking = {
             'user_message': user_prompt,
+            'prompt_id': getattr(self, '_outgoing_id', None),
             'scene': bpy.context.scene,
             'chat': bpy.context.scene.kiln_current_chat_id,
             'assistant_message_id': None,
@@ -1048,7 +1071,7 @@ class UIManager:
             return
         tracking["conversation_saved"] = True
         context = bpy.context
-        records = [dict(role="user", content=tracking["user_message"])]
+        records = [dict(role="user", content=tracking["user_message"], message_id=tracking.get("prompt_id"))]
         responses = {r["call_id"]: r for r in tracking["tool_responses"]}
         text = tracking["final_content"] or ""
         offset = 0
@@ -1088,6 +1111,15 @@ class UIManager:
 
         try:
 
+            main = self.factory.views[ViewState.MAIN]
+            if main.review:
+                return
+            if main.reference:
+                from .reference import destination
+                if main.reference.target != destination():
+                    main.set_reference(None)
+                    self.factory.add_error_message_to_scrollview(self.components, "Chat or model changed. Attach the image again.")
+                    return
             try:
                 context = bpy.context
                 from ...utils.history_manager import history_manager
@@ -1097,7 +1129,16 @@ class UIManager:
             except Exception as e:
                 logger.debug(f"Could not clear unsent text: {e}")
 
-            self.factory.add_message_to_scrollview(self.components, text, is_ai_response=False)
+            if main.mode=="Agent":
+                main.set_stats(dict(ok=0,failed=0,views=0,skipped=0))
+            self._outgoing_id = "user_" + uuid.uuid4().hex
+            history_manager.get_current_chat_id(bpy.context)
+            from ...utils import checkpoints
+            try:
+                checkpoints.capture(self._outgoing_id)
+            except Exception as exc:
+                logger.warning(f"Could not checkpoint prompt: {exc}")
+            self.factory.add_message_to_scrollview(self.components, text, is_ai_response=False, message_id=self._outgoing_id)
             self.factory.clear_send_text(self.components)
 
             self.generation_started = self.last_stream_activity = time.monotonic()
@@ -1145,6 +1186,7 @@ class UIManager:
             from ...utils.history_manager import history_manager
             history_manager.create_new_chat(bpy.context)
             main = self.factory.views[ViewState.MAIN]
+            main.set_reference(None)
             scroll = main.get_message_scrollview()
             if scroll:
                 scroll.clear_children()
@@ -1831,7 +1873,7 @@ class UIManager:
                 component = self.state.get_component_at_point(mouse_x, mouse_y)
                 view = self.factory.views[ViewState.MAIN]
                 if (self.factory.current_view == ViewState.MAIN and getattr(view, "menu_open", False)
-                        and component not in [self.components.get(k) for k in (*view.PERMISSIONS, "permission")]):
+                        and component not in [self.components.get(k) for k in (*view.PERMISSIONS, "permission","quality",*("quality_"+s for s in view.QUALITY))]):
                     view._close_permissions()
 
                 if component:
@@ -1840,7 +1882,7 @@ class UIManager:
                     self._mouse_pressed_component = component
 
                     from .types import UIEvent, EventType
-                    ui_event = UIEvent(EventType.MOUSE_PRESS, mouse_x, mouse_y)
+                    ui_event = UIEvent(EventType.MOUSE_PRESS, mouse_x, mouse_y, data={"button": "LEFT"})
                     result = component.handle_event(ui_event)
                 else:
 
@@ -2280,40 +2322,7 @@ class UIManager:
     def _get_tool_status_block(self, tool_name: str, status: str, success: bool = True) -> str:
         """Generate appropriate status block text for tool events."""
         try:
-            tool_descriptions = {
-                "update_plan": ("Updating plan","Plan updated","Plan update failed"),
-                "modify_mesh": ("Editing geometry","Mesh edited","Mesh edit failed"),
-                "review_mesh": ("Inspecting geometry","Mesh reviewed","Review failed"),
-                "create_curve": ("Drawing curve","Curve created","Curve failed"),
-                "create_lathe": ("Revolving profile", "Profile revolved", "Revolve failed"),
-                "frame_camera": ("Framing subject", "Camera framed", "Framing failed"),
-                "set_material": ("Applying finish", "Finish applied", "Material failed"),
-                "add_label": ("Printing label", "Label added", "Label failed"),
-                "create_vessel": ("Creating glass vessel", "Vessel created", "Vessel creation failed"),
-                "create_primitive": ("Creating mesh", "Mesh created", "Mesh creation failed"),
-                "add_area_light": ("Adding light", "Light added", "Light creation failed"),
-                "add_camera": ("Adding camera", "Camera added", "Camera creation failed"),
-                "edit_selected": ("Updating selection", "Edit verified", "Edit could not be verified"),
-                "scene_context": ("Reading scene", "Scene inspected", "Scene inspection failed"),
-                "list_objects": ("Listing objects", "Objects listed", "Object lookup failed"),
-                "get_object": ("Reading object", "Object inspected", "Object lookup failed"),
-                "list_materials": ("Listing materials", "Materials listed", "Material lookup failed"),
-                "render_async": ("Starting render", "Render started", "Render failed"),
-                "cancel_render": ("Cancelling render", "Render cancelled", "Cancellation failed"),
-                "request_python": ("Checking tool coverage", "Python requested", "Request failed"),
-                "execute": ("Python requested", "Code executed successfully", "Code execution failed"),
-                "query": ("Querying scene data", "Scene data retrieved", "Scene query failed"),
-                "web_search_preview": ("Searching the web", "Found search results", "Web search failed"),
-                "custom_props": ("Reading object properties", "Properties retrieved", "Property reading failed"),
-                "render_settings": ("Reading render settings", "Render settings retrieved", "Render settings read failed"),
-                "scene_graph": ("Analyzing scene hierarchy", "Scene hierarchy analyzed", "Scene analysis failed"),
-                "nodes_graph": ("Analyzing material nodes", "Material nodes analyzed", "Nodes analysis failed"),
-                "viewport": ("Capturing viewport image", "Viewport captured", "Viewport capture failed"),
-                "see_viewport": ("Capturing viewport image", "Viewport captured", "Viewport capture failed"),
-                "add_viewport_render": ("Capturing viewport image", "Viewport captured", "Viewport capture failed"),
-                "see_render": ("Rendering scene", "Render completed", "Render failed"),
-            }
-            
+            from ...engine.registry import LABELS as tool_descriptions
             if tool_name in tool_descriptions:
                 desc = tool_descriptions[tool_name]
                 if status == "started":

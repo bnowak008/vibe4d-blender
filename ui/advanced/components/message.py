@@ -7,6 +7,9 @@ import logging
 from typing import TYPE_CHECKING, List
 
 import blf
+import time
+from ..types import EventType
+from .chat_controls import label, MUTED, ACCENT, px
 
 from .base import UIComponent
 from ..coordinates import CoordinateSystem
@@ -205,6 +208,9 @@ class MessageComponent(UIComponent):
     def __init__(self, message: str, x: int = 0, y: int = 0, width: int = 400, height: int = 20):
         super().__init__(x, y, width, height)
 
+        self.prompt_id = self.on_revert = None
+        self.copied_until = 0
+        self.add_event_handler(EventType.MOUSE_PRESS, self._action)
         self.message = message
         self.corner_radius = CoordinateSystem.scale_int(8)
 
@@ -245,6 +251,26 @@ class MessageComponent(UIComponent):
             self.style.border_width = 1
             self.style.text_color = Colors.Text
             self.style.font_size = FontSizes.Default
+
+    def _can_revert(self):
+        from ....utils import checkpoints
+        return self.prompt_id and checkpoints.available(self.prompt_id)
+
+    def _action(self, event):
+        if not self.on_revert or event.data.get("button", "LEFT") != "LEFT":
+            return False
+        right = self.bounds.x + self.bounds.width - event.mouse_x
+        if not 0 <= event.mouse_y - self.bounds.y <= px(24):
+            return False
+        if 0 <= right < px(57):
+            import bpy
+            bpy.context.window_manager.clipboard = self.message
+            self.copied_until = time.monotonic() + 1.4
+            return True
+        if px(57) <= right < px(118) and self._can_revert():
+            self.on_revert(self.prompt_id)
+            return True
+        return False
 
     def set_message(self, message: str):
         """Update the message text and invalidate cache."""
@@ -315,6 +341,9 @@ class MessageComponent(UIComponent):
         vertical_padding_and_border = (self.padding_vertical * 2) + (self.style.border_width * 2)
         content_height = len(wrapped_lines) * line_height + vertical_padding_and_border
 
+        if self.on_revert:
+            content_width = min(max_width, max(px(120), content_width))
+            content_height += px(21)
         return content_width, max(40, content_height)
 
     def _calculate_wrapped_lines(self, available_width: int) -> list[str]:
@@ -353,6 +382,15 @@ class MessageComponent(UIComponent):
         text_width = self.bounds.width - (self.padding_horizontal * 2) - (self.style.border_width * 2)
         text_height = self.bounds.height - (self.padding_vertical * 2) - (self.style.border_width * 2)
 
+        if self.on_revert:
+            right = self.bounds.x + self.bounds.width
+            cy = self.bounds.y + px(13)
+            label(renderer, "Copied" if self.copied_until > time.monotonic() else "Copy",
+                  right-px(29), cy, 11, MUTED, center=True)
+            if self._can_revert():
+                label(renderer, "Revert", right-px(87), cy, 11, ACCENT, center=True)
+            text_y += px(21)
+            text_height -= px(21)
         if len(self.message) > 0:
             self._render_wrapped_text(renderer, text_x, text_y, text_width, text_height)
 

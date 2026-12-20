@@ -305,7 +305,7 @@ class HistoryManager:
                 msg.role = record["role"]
                 msg.content = record["content"]
                 msg.timestamp = datetime.now().isoformat()
-                msg.message_id = f"{msg.role}_{uuid.uuid4().hex}"
+                msg.message_id = record.get("message_id") or f"{msg.role}_{uuid.uuid4().hex}"
                 if record.get("tool_calls"):
                     msg.tool_calls_json = json.dumps(record["tool_calls"])
                 if record.get("image_data"):

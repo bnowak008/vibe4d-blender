@@ -180,6 +180,10 @@ class KILN_OT_GenerationSettings(bpy.types.Operator):
     bl_idname = "kiln.generation_settings"
     bl_label = "Generation Settings"
 
+    render_review: bpy.props.BoolProperty(
+        name="Refine with camera previews",
+        description="Ask to render and send up to six previews depending on detail level per Agent request to this endpoint and vision model. Requires Standard or Unrestricted",
+    )
     visual_review: bpy.props.BoolProperty(
         name="Share 3D viewport for visual review",
         description="Allow Agent to send the largest 3D area including overlays to this endpoint and model. Requires vision support",
@@ -199,6 +203,7 @@ class KILN_OT_GenerationSettings(bpy.types.Operator):
         self.profile = _identity(cfg)
         self.fast_response = cfg["fast_response"]
         self.review_model = selected_model()
+        self.render_review = cfg.get("render_review_target") == [cfg["base_url"], self.review_model]
         self.visual_review = cfg.get("vision_target") == [cfg["base_url"],self.review_model]
         self.use_temperature = cfg["temperature"] is not None
         if self.use_temperature:
@@ -210,6 +215,8 @@ class KILN_OT_GenerationSettings(bpy.types.Operator):
     def draw(self, context):
         self.layout.label(text=model_label())
         if self.profile[0] == "openai_compat":
+            self.layout.prop(self, "render_review")
+            self.layout.label(text="Draft off · Standard 2 · High 4 · Ultra 6 approved views max.")
             self.layout.prop(self, "visual_review")
             self.layout.label(text="Sends viewport images to this model. Requires vision.")
             self.layout.prop(self, "fast_response")
@@ -224,6 +231,11 @@ class KILN_OT_GenerationSettings(bpy.types.Operator):
         cfg = config_storage.load_provider_config()
         if getattr(self, "profile", _identity(cfg)) != _identity(cfg):
             return {"CANCELLED"}
+        if self.properties.is_property_set("render_review"):
+            model = selected_model()
+            if self.render_review and (not model or getattr(self,"review_model",model)!=model):
+                return {"CANCELLED"}
+            cfg["render_review_target"] = [cfg["base_url"], model] if self.render_review else None
         if self.properties.is_property_set("visual_review"):
             model = selected_model()
             if self.visual_review and (not model or getattr(self,"review_model",model)!=model):

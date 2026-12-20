@@ -1,5 +1,6 @@
 import bpy
 from bpy.types import Operator
+from ..engine.assets import KILN_OT_organize_assets
 from ..engine.build_tools import KILN_OT_build
 
 
@@ -26,6 +27,7 @@ class KILN_OT_reject_execution(Operator):
 
 
 classes = [
+    KILN_OT_organize_assets,
     KILN_OT_build,
     KILN_OT_accept_execution,
     KILN_OT_reject_execution,

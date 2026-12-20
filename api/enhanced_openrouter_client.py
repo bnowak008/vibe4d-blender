@@ -88,6 +88,7 @@ class EnhancedOpenRouterClient:
             "cache_hit_rate": 0,
             "sse_events_processed": 0,
             "tool_calls_executed": 0,
+            "argument_recoveries": 0,
         }
         self._metrics_lock = threading.Lock()
 
@@ -190,11 +191,16 @@ class EnhancedOpenRouterClient:
         if provider["type"] == "openrouter" and not provider["api_key"]:
             raise ValueError("OpenRouter API key missing")
         turn = Turn(request_data, provider)
+        from ..engine.refinement import BestFrame
+
+        best = BestFrame()
         scene = bpy.context.scene
         chat = getattr(scene, "kiln_current_chat_id", "")
         response = StreamingResponse()
         self._active = turn
+        reviewed_details = None
         reviewing = None
+        job = None
         paused = None
         round_limit = self.MAX_TOOL_ROUNDS
 
@@ -212,8 +218,8 @@ class EnhancedOpenRouterClient:
 
             on_pause(turn.rounds, resume)
 
-        def request_review(key):
-            nonlocal reviewing
+        def request_review(key, details):
+            nonlocal reviewing, reviewed_details
             if on_review is None:
                 raise ValueError("This action needs approval in Kiln chat.")
             _, name, raw = key
@@ -228,8 +234,13 @@ class EnhancedOpenRouterClient:
                 if turn.python_reason:
                     content = f"# Model request: {turn.python_reason}\n\n{content}"
             else:
-                title = "Cancel render?"
-                content = json.dumps(args, indent=2, ensure_ascii=False)
+                from ..engine.registry import REGISTRY
+
+                title = REGISTRY[name].review
+                if name == "render_still" and details.get("send_preview_to"):
+                    title = "Render and share preview?"
+                content = json.dumps(details, indent=2, ensure_ascii=False)
+            reviewed_details = details
             reviewing = key
 
             def decide(approved):
@@ -279,7 +290,20 @@ class EnhancedOpenRouterClient:
                 target=turn.read, args=(self._open_response,), daemon=True
             ).start()
 
+        def share_target():
+            if not turn.refine or turn.preview_count >= turn.preview_limit:
+                return None
+            current = self._get_provider_config()
+            if (
+                current.get("render_review_target") != turn.review_target
+                or current.get("type") != "openai_compat"
+            ):
+                turn.refine = False
+                return None
+            return turn.review_target
+
         def tick():
+            nonlocal job
             if self._active is not turn:
                 return None
             try:
@@ -298,20 +322,169 @@ class EnhancedOpenRouterClient:
                     if reviewing:
                         return 0.1
                     key = turn.review_key(turn.pending[0])
-                    if key and turn.approved != key:
-                        request_review(key)
-                        return 0.05
+                    preflight_error = None
+                    if job is not None:
+                        if not job.ready:
+                            return 0.1
+                    elif key:
+                        from ..engine.scene_ops import review_details
+                        from ..engine.build_tools import validate, TOOLS
+
+                        try:
+                            _, name, raw = key
+                            args = json.loads(raw)
+                            if not isinstance(args, dict):
+                                raise ValueError("Expected an object of arguments")
+                            if name in TOOLS:
+                                validate(name, args, bpy.context)
+                            if name == "reference_mesh":
+                                from ..engine.reference_mesh import review, MeshJob
+
+                                details, uri = review(request_data, args)
+                            elif name == "render_still":
+                                from ..engine.still_job import describe, StillJob
+
+                                automatic = key[0] == turn.preview_id
+                                share = share_target()
+                                if automatic and not share:
+                                    raise ValueError("Camera review has been disabled")
+                                details = describe(bpy.context, args, automatic, share)
+                                if automatic:
+                                    details.update(
+                                        samples=turn.samples,
+                                        angle=(
+                                            turn.preview_angle()
+                                            if turn.framed_subject
+                                            else 0
+                                        ),
+                                        quality=turn.quality,
+                                    )
+                                    if details["angle"]:
+                                        from ..engine.still_job import orbit_pose
+
+                                        details["orbit"] = orbit_pose(
+                                            bpy.context,
+                                            turn.framed_subject,
+                                            details["angle"],
+                                        )
+                            else:
+                                details = review_details(name, args, bpy.context)
+                        except (ValueError, TypeError, OSError, KeyError) as exc:
+                            preflight_error = str(exc)
+                        else:
+                            if turn.approved != key or details != reviewed_details:
+                                turn.approved = None
+                                request_review(key, details)
+                                return 0.05
+                            if (
+                                name == "reference_mesh"
+                                and (name, json.dumps(args, sort_keys=True))
+                                not in turn.failed_calls
+                            ):
+                                try:
+                                    job = MeshJob(uri, args)
+                                    if on_activity:
+                                        on_activity("reconstructing")
+                                    return 0.05
+                                except Exception as exc:
+                                    job = None
+                                    preflight_error = str(exc)
+                            if (
+                                name == "render_still"
+                                and (name, json.dumps(args, sort_keys=True))
+                                not in turn.failed_calls
+                            ):
+                                try:
+                                    from ..engine.still_job import projected_bounds, BOX_KEY
+
+                                    job = StillJob(scene, details)
+                                    job.start()
+                                    if share:
+                                        boxes = projected_bounds(
+                                            bpy.context, turn.framed_subject
+                                        )
+                                        if boxes:
+                                            job.info[BOX_KEY] = boxes
+                                            for lamp in scene.objects:
+                                                host = lamp.get("kiln_studio_target")
+                                                base = lamp.get("kiln_base_watts")
+                                                if lamp.type == "LIGHT" and base and getattr(host, "name", None) in boxes:
+                                                    job.info["studio"] = dict(target=host.name, power_ratio=round(lamp.data.energy / base, 3))
+                                                    break
+                                    if on_activity:
+                                        on_activity("rendering")
+                                    return 0.1
+                                except Exception as exc:
+                                    job = None
+                                    preflight_error = str(exc)
+
+                    def dispatch(name, args):
+                        if name == "render_still":
+                            if job is None:
+                                raise ValueError("Render requires a reviewed job")
+                            share = bool(
+                                job.info.get("send_preview_to") and share_target()
+                            )
+                            info, uri = job.collect(share)
+                            if uri:
+                                automatic = call["id"] == turn.preview_id
+                                if (
+                                    automatic
+                                    and not info.get("angle")
+                                    and turn.framed_subject
+                                ):
+                                    try:
+                                        info["framing"] = best.record(
+                                            bpy.context, turn.framed_subject
+                                        )
+                                    except (
+                                        RuntimeError,
+                                        ValueError,
+                                        ReferenceError,
+                                    ) as exc:
+                                        info["checkpoint_error"] = str(exc)
+                                turn.attach_render(uri, automatic, info.get("angle", 0))
+                            return True, info
+                        from ..engine.assets import project
+
+                        title = str(
+                            args.get("name") or args.get("target") or "Scene assets"
+                        )[:42]
+                        with project(chat, title, revising=turn.preview_count > 0):
+                            if name == "reference_mesh":
+                                if job is None:
+                                    raise ValueError("No approved image job")
+                                with job.stage():
+                                    return tools_manager.handle_tool_call(
+                                        name, args, bpy.context
+                                    )
+                            return tools_manager.handle_tool_call(
+                                name, args, bpy.context
+                            )
+
                     call = turn.pending.pop(0)
                     success, body = turn.execute(
                         call,
-                        lambda name, args: tools_manager.handle_tool_call(
-                            name, args, bpy.context
-                        ),
+                        dispatch,
+                        preflight_error=preflight_error,
                     )
+                    job = None
+                    if turn.recovered_arguments:
+                        self._update_metrics(
+                            "argument_recoveries", turn.recovered_arguments
+                        )
+                        turn.recovered_arguments = 0
                     response.current_tool_success = success
                     response.current_tool_result = body
                     self._update_metrics("tool_calls_executed", 1)
                     progress("completed", call)
+                    preview = (
+                        turn.queue_preview(round_limit)
+                        if not turn.stop_reason and turn.preview_due and share_target()
+                        else None
+                    )
+                    if preview:
+                        response.tool_calls.append(preview)
                     if turn.pending:
                         progress("started", turn.pending[0])
                     elif turn.stop_reason:
@@ -458,6 +631,7 @@ class EnhancedOpenRouterClient:
                 "cache_hit_rate": 0,
                 "sse_events_processed": 0,
                 "tool_calls_executed": 0,
+                "argument_recoveries": 0,
             }
 
         # Reset HTTP client metrics

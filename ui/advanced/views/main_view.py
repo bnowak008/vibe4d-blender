@@ -2,6 +2,7 @@
 Main view for the AI chat interface.
 """
 
+import json
 import logging
 import time
 import re
@@ -56,6 +57,51 @@ class MainView(BaseView):
     review = None
     continuation = None
     reasoning_card = None
+    project_plan = None
+    quality = "Standard"
+    QUALITY = {"Draft":"Blockout · no preview","Standard":"Complete · up to 2 views","High":"Detail · up to 4 views","Ultra":"Refine · up to 6 views"}
+    live_stats = None
+
+    def set_stats(self, stats):
+        resize = bool(self.live_stats) != bool(stats)
+        self.live_stats=stats
+        if resize and self.components and hasattr(self,"_panel_size"):
+            self.update_layout(*self._panel_size)
+
+
+    def set_project_plan(self, plan):
+        """Pin the latest model-reported milestone independently of scroll position."""
+        if plan == self.project_plan:
+            return
+        self.project_plan = plan
+        if self.components and hasattr(self, "_panel_size"):
+            self.update_layout(*self._panel_size)
+
+    @staticmethod
+    def latest_project_plan(messages):
+        for message in reversed(messages):
+            if message.get("role") != "tool":
+                continue
+            try:
+                result = json.loads(message["content"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if not isinstance(result, dict) or result.get("tool") != "update_plan" or not result.get("success"):
+                continue
+            data = result.get("data")
+            if not isinstance(data, dict):
+                continue
+            steps, done = data.get("steps"), data.get("completed")
+            if (isinstance(steps, list) and 1 <= len(steps) <= 20
+                    and all(isinstance(step, str) for step in steps)
+                    and type(done) is int and 0 <= done <= len(steps)):
+                return data
+        return None
+
+    def _plan_height(self, height):
+        if height < px(445):
+            return 0
+        return (px(33) if self.project_plan else 0)+(px(29) if self.live_stats else 0)
 
     def create_layout(self, viewport_width, viewport_height):
         self.menu_open = False
@@ -64,7 +110,7 @@ class MainView(BaseView):
         scroll.style.background_color = (0, 0, 0, 0)
         scroll.style.border_width = 0
         scroll.scroll_direction = ScrollDirection.VERTICAL
-        field = TextInput(placeholder=self.PLACEHOLDERS[self.mode], multiline=True,
+        field = TextInput(placeholder=self._prompt_hint(), multiline=True,
                           auto_resize=False, corner_radius=px(8))
         field.style = get_themed_style("input")
         field.style.padding = px(8)
@@ -72,6 +118,7 @@ class MainView(BaseView):
         field.style.background_color = field.style.focus_background_color = SURFACE
         field.style.border_width = 0
         field.style.text_color = TEXT
+        field.on_image_paste = self._paste_image
         field.on_submit = self.callbacks.get("on_send")
         self.components = c = {
             "model_dropdown": ChatButton("", self._handle_model_button_click, "model"),
@@ -81,8 +128,10 @@ class MainView(BaseView):
             "close_button": ChatButton("", self._handle_close_click, "close"),
             "message_scrollview": scroll,
             "text_input": field,
+            "attachment": ChatButton("× Image" if self.reference else "+ Image",self._attach_click),
             "send_button": SubmitButton(on_click=field.on_submit),
             "thinking": ChatButton("Thinking", self._toggle_thinking, "thinking"),
+            "quality": ChatButton("", self._toggle_quality, "permission"),
             "permission": ChatButton("", self._toggle_permissions, "permission"),
             "continue": ChatButton("Continue", self.resume_rounds, "primary"),
         }
@@ -106,6 +155,10 @@ class MainView(BaseView):
         for level, description in self.PERMISSIONS.items():
             c[level] = ChatButton(level, lambda level=level: self._save_choice(level), "option")
             c[level].description = description
+        for level, description in self.QUALITY.items():
+            key="quality_"+level
+            c[key]=ChatButton(level,lambda key=key:self._save_choice(key),"option")
+            c[key].description=description
         self._select_mode(self.mode)
         self._update_model_button_text()
         self._setup_unfocus_handlers(c)
@@ -116,6 +169,42 @@ class MainView(BaseView):
         self._sync_starters()
         return {"layouts": {}, "components": c, "all_components": self._get_all_components()}
 
+    reference = None
+
+    def set_reference(self, image):
+        if self.reference:
+            self.reference.preview.cleanup()
+        self.reference=image
+        self.preference_error=""
+        if self.components:
+            self.components["attachment"].set_text("× Image" if image else "+ Image")
+            self.components["attachment"].active = bool(image)
+            self.components["text_input"].placeholder = self._prompt_hint()
+            self.update_layout(*self._panel_size)
+            self._redraw_review()
+
+    def _attach_click(self):
+        if self.reference:
+            self.set_reference(None)
+        else:
+            bpy.ops.kiln.reference_image("INVOKE_DEFAULT")
+
+    def _paste_image(self):
+        from ..reference import paste
+        if self.review or not self.components["send_button"].is_send_mode:
+            return
+        try:
+            self.set_reference(paste())
+        except Exception as exc:
+            logger.info(f"Image paste unavailable: {exc}")
+            self.preference_error="Try + Image"
+            self._redraw_review()
+
+    def _prompt_hint(self):
+        if self.reference:
+            return "Describe what to match…" if self.mode == "Agent" else "Ask about the image…"
+        return self.PLACEHOLDERS[self.mode]
+
     def _select_mode(self, mode):
         if not self.components["send_button"].is_send_mode:
             return
@@ -125,20 +214,28 @@ class MainView(BaseView):
             self.components[name].active = name == mode
         for i, (title, _) in enumerate(self.STARTERS[mode]):
             self.components[f"starter_{i}"].set_text(title)
-        self.components["text_input"].placeholder = self.PLACEHOLDERS[mode]
+        self.components["text_input"].placeholder = self._prompt_hint()
+        if hasattr(self,"_panel_size"):
+            self.update_layout(*self._panel_size)
 
     def sync_controls(self):
         c = self.components
         if not c or "thinking" not in c:
             return
         idle = c["send_button"].is_send_mode and not self.review
+        c["attachment"].visible = idle
         c["permission"].visible = idle and self.mode == "Agent"
         c["thinking"].visible = idle and getattr(self, "local_provider", False)
         if not c["permission"].visible:
             self.menu_open = False
-        c["permission"].active = self.menu_open
+        c["quality"].visible = c["permission"].visible
+        c["quality"].active = self.menu_open=="quality"
+        for level in self.QUALITY:
+            c["quality_"+level].visible = c["quality"].active
+            c["quality_"+level].active = self.quality==level
+        c["permission"].active = bool(self.menu_open and self.menu_open!="quality")
         for level in self.PERMISSIONS:
-            c[level].visible = self.menu_open
+            c[level].visible = c["permission"].active
             c[level].active = level == getattr(self, "permission", None)
 
     def _close_permissions(self):
@@ -146,7 +243,11 @@ class MainView(BaseView):
         self.sync_controls()
 
     def _toggle_permissions(self):
-        self.menu_open = not self.menu_open
+        self.menu_open = not self.components["permission"].active
+        self.sync_controls()
+
+    def _toggle_quality(self):
+        self.menu_open = False if self.menu_open=="quality" else "quality"
         self.sync_controls()
 
     def _toggle_thinking(self):
@@ -161,6 +262,8 @@ class MainView(BaseView):
             if cfg["type"] != "openai_compat":
                 return
             cfg["fast_response"] = not cfg["fast_response"]
+        elif level.startswith("quality_") and level[8:] in self.QUALITY and self.mode=="Agent":
+            cfg["quality"]=level[8:]
         elif level in self.PERMISSIONS and self.mode == "Agent":
             cfg["agent_permission"] = level
         else:
@@ -184,7 +287,7 @@ class MainView(BaseView):
 
     def _sync_starters(self):
         c = self.components
-        show = (not self.review and not c["message_scrollview"].children and not c["text_input"].get_text().strip()
+        show = (not self.review and not self.reference and not c["message_scrollview"].children and not c["text_input"].get_text().strip()
                 and c["message_scrollview"].bounds.height >= px(235))
         for i in range(3):
             c[f"starter_{i}"].visible = show
@@ -194,7 +297,7 @@ class MainView(BaseView):
         if not self.components:
             return
         c = self.components
-        w, h = viewport_width, viewport_height
+        self._panel_size = w, h = viewport_width, viewport_height
         pad = px(16 if w >= px(315) else 10)
         place(c["model_dropdown"], pad, h - px(88), w - 2 * pad, px(32))
         right = w - pad
@@ -205,23 +308,30 @@ class MainView(BaseView):
         compact = h < px(445)
         field_y = px(54)
         field_h = px(42 if compact else 64)
-        place(c["text_input"], pad + px(4), field_y, w - 2 * pad - px(8), field_h)
+        inset = field_h if self.reference else 0
+        place(c["text_input"], pad + px(4) + inset, field_y, w - 2 * pad - px(8)-inset, field_h)
         place(c["send_button"], w - pad - px(39), px(20), px(30), px(30))
         place(c["continue"], w-pad-px(102), field_y+field_h+px(12), px(102), px(27))
         row_y = field_y + field_h + px(11)
         right = w - pad
         place(c["permission"], right-px(109), row_y, px(109), px(27))
         place(c["thinking"], right-px(217), row_y, px(102), px(27))
-        popup = min(w-2*pad, px(258))
+        narrow=w<px(359)
+        place(c["quality"], pad, row_y + (px(32) if narrow else 0), px(120), px(27))
+        popup = min(w-2*pad, px(278))
+        for i, level in enumerate(self.QUALITY):
+            place(c["quality_"+level],pad,row_y+px((65 if narrow else 33)+(3-i)*34),popup,px(34))
         for i, level in enumerate(self.PERMISSIONS):
-            place(c[level], right-popup, row_y+px(33+(2-i)*34), popup, px(34))
-        tab_width = min(px(56), (w - 2 * pad - px(55)) // len(self.STARTERS))
+            place(c[level], right-popup, row_y+px((65 if narrow else 33)+(2-i)*34), popup, px(34))
+        image_w = px(65 if w>=px(300) else 54)
+        place(c["attachment"], w-pad-px(44)-image_w, px(21), image_w, px(28))
+        tab_width = min(px(56), (w - 2 * pad - px(55)-image_w) // len(self.STARTERS))
         for i, name in enumerate(self.STARTERS):
             place(c[name], pad + px(7) + i * tab_width, px(21), tab_width - px(2), px(28))
         scroll = c["message_scrollview"]
         old_width = scroll.bounds.width
-        bottom = field_y + field_h + px(42)
-        place(scroll, 0, bottom, w, h - bottom - px(103))
+        bottom = field_y + field_h + px(42) + (px(32) if narrow and self.mode=="Agent" else 0)
+        place(scroll, 0, bottom, w, h - bottom - px(103) - self._plan_height(h))
         center = bottom + scroll.bounds.height // 2
         width = min(px(338), w - 2 * pad)
         for i in range(3):
@@ -260,11 +370,39 @@ class MainView(BaseView):
         brand(renderer, pad + px(10), height - px(28))
         if c["add_button"].bounds.x > pad + px(70):
             label(renderer, "Kiln", pad + px(29), height - px(28), 18)
-        renderer.draw_rect(Bounds(0, model.y - px(12), width, 1), LINE)
+        strip = self._plan_height(height)
+        if strip and self.project_plan:
+            steps = self.project_plan["steps"]
+            done = self.project_plan["completed"]
+            status = steps[done] if done < len(steps) else "Plan finished · Review the result"
+            y = model.y - px(17)
+            label(renderer, f"Agent  {done}/{len(steps)}", pad, y, 11, ACCENT)
+            label(renderer, status, pad + px(77), y, 11, TEXT, model.width - px(77))
+            renderer.draw_rect(Bounds(pad, y - px(15), model.width, px(2)), LINE)
+            if done:
+                renderer.draw_rect(Bounds(pad, y - px(15), int(model.width * done / len(steps)), px(2)), ACCENT)
+        if strip and self.live_stats:
+            st=self.live_stats
+            y=model.y-strip+px(8)
+            progress=[self.quality, f"{st['ok']} done"]
+            if st["views"]:
+                progress.append(f"{st['views']} views")
+            if st["failed"]:
+                progress.append(f"{st['failed']} failed")
+            if st["skipped"]:
+                progress.append(f"{st['skipped']} skipped")
+            label(renderer," · ".join(progress),pad,y,11,MUTED,model.width)
+        renderer.draw_rect(Bounds(0, model.y - px(12) - strip, width, 1), LINE)
         field = c["text_input"]
         frame = Bounds(pad, px(12), width - 2 * pad, field.bounds.y + field.bounds.height - px(8))
         renderer.draw_rounded_rect(frame, SURFACE, px(12))
         renderer.draw_rounded_rect_outline(frame, ACCENT if field.focused else LINE, 1, px(12))
+        if self.reference:
+            thumb=self.reference.preview
+            size=field.bounds.height-px(6)
+            scale=size/max(thumb.width,thumb.height)
+            place(thumb,pad+px(9),field.bounds.y+px(3),thumb.width*scale,thumb.height*scale)
+            thumb.render(renderer)
         selected = bpy.context.selected_objects
         summary = "Nothing selected"
         if selected:
@@ -280,12 +418,17 @@ class MainView(BaseView):
             state = {
                 "preparing": "Preparing request",
                 "connecting": "Contacting server",
+                "retry": "Retrying printed tool call",
                 "connected": "Server connected",
                 "reasoning": "Model reasoning",
                 "tool": "Preparing tool call",
                 "text": "Responding",
             }.get(phase, "Waiting for model")
-            if manager._active_tool_components:
+            if phase=="reconstructing":
+                state="Building reference mesh"
+            elif phase=="rendering":
+                state="Rendering in Blender"
+            elif manager._active_tool_components:
                 state = f"Running step {len(manager._conversation_tracking['tool_responses']) + 1}"
             elif idle >= 10 and phase != "connecting":
                 state = f"No data for {idle}s"
@@ -299,6 +442,8 @@ class MainView(BaseView):
             if c["thinking"].visible:
                 c["thinking"].set_position(right-px(102), c["thinking"].bounds.y)
                 right -= px(108)
+            if editable and width>=px(359):
+                pad+=px(127)
             if right-pad > px(40):
                 label(renderer, self.preference_error or summary, pad, cy, 11,
                       ACCENT if self.preference_error else MUTED, right-pad)
@@ -371,6 +516,42 @@ class MainView(BaseView):
         self._reflow_messages(scroll)
         return True
 
+    def revert_prompt(self, message_id):
+        from ....utils import checkpoints
+        from ....utils.history_manager import history_manager
+        if self.review or not self.components["send_button"].is_send_mode:
+            return
+        msg = history_manager.get_message_by_id(bpy.context, message_id)
+        if not msg or not checkpoints.available(message_id):
+            self.preference_error = "Checkpoint unavailable"
+            return
+        def decide(approved):
+            if not approved:
+                return
+            def apply():
+                try:
+                    if not self.components or not self.components["send_button"].is_send_mode:
+                        return
+                    draft = checkpoints.restore(message_id)
+                    self.set_reference(None)
+                    self._load_existing_chat_history()
+                    field = self.components["text_input"]
+                    field.set_text(draft)
+                    field.cursor_row = draft.count("\n")
+                    field.cursor_col = len(draft.split("\n")[-1])
+                    if field.ui_state:
+                        field.ui_state.set_focus(field)
+                except Exception as exc:
+                    self.show_review("Revert unavailable", str(exc), lambda _: None)
+                    self.components["approve"].set_text("OK")
+                    self.components["decline"].visible = False
+                self._redraw_review()
+            bpy.app.timers.register(apply, first_interval=.01)
+        self.show_review("Revert to before this prompt?",
+            "Restore Blender to the state before this message. This also undoes later manual edits and changes from other chats. Files already exported stay on disk.\n\n"
+            "This prompt and later messages in this chat will be removed. Its text replaces the current draft.\n\n"+msg["content"], decide)
+        self.components["approve"].set_text("Revert")
+
     def show_review(self, title, content, decide):
         if not self.components or self.review:
             raise ValueError("Open Kiln chat to review this action.")
@@ -384,7 +565,10 @@ class MainView(BaseView):
             field.ui_state.set_focus(None)
         for key, component in self.components.items():
             component.visible = key in ("approve", "decline")
-        self.components["approve"].set_text("Run once" if title == "Review Python" else "Cancel render")
+        self.components["approve"].set_text({
+            "Cancel render?":"Cancel render", "Export model?":"Export once",
+            "Render still?":"Render once", "Delete objects?":"Delete", "Join meshes?":"Join"
+        }.get(title,"Run once"))
         self._redraw_review()
 
     def _redraw_review(self):
@@ -418,10 +602,19 @@ class MainView(BaseView):
         x = px(16)
         w = width - 2*x
         label(renderer, title, x, height-px(30), 17)
-        warning = ("Python can change files and your scene." if title == "Review Python"
-                   else "This will stop a render job.")
+        warning = {
+            "Review Python":"Python can change files and your scene.",
+            "Export model?":"Writes a new file. Undo cannot remove it.",
+            "Render still?":"Skips compositor and sequencer.",
+            "Render and share preview?":"Sends a camera image to the displayed endpoint.",
+            "Revert to before this prompt?":"Later Blender edits will be undone.",
+            "Revert unavailable":"The conversation was not trimmed.",
+            "Delete objects?":"Removes named objects from the scene.",
+            "Join meshes?":"Combines meshes into the first object.",
+        }.get(title,"This will stop a render job.")
         label(renderer, warning, x, height-px(60), 11, ERROR, w)
-        label(renderer, "Decline stops all remaining steps.", x, height-px(80), 11, MUTED, w)
+        if not title.startswith("Revert"):
+            label(renderer, "Decline stops all remaining steps.", x, height-px(80), 11, MUTED, w)
         renderer.draw_rounded_rect(Bounds(x, px(104), w, max(1, height-px(202))), SURFACE, px(8))
         rows = max(1, (height-px(218)) // px(18))
         if self._review_size != (w, rows):
@@ -580,6 +773,18 @@ class MainView(BaseView):
             reason = data.get("result") if isinstance(data, dict) else data
             if isinstance(reason, str) and reason.strip():
                 return f"[❌ {name} · {short(reason.strip().splitlines()[0])}]"
+        if result.get("success") and isinstance(data,dict):
+            if result.get("tool")=="render_still" and data.get("visual_review"):
+                angle=data.get("angle",0)
+                shot=f"Orbit {angle:+}°" if angle else "Main camera"
+                saved=" · checkpoint" if data.get("framing",{}).get("undo_checkpoint") else ""
+                return f"[✓ {shot} · {data['width']} × {data['height']}{saved}]"
+            if result.get("tool") in {"export_model","render_still"}:
+                return f"[✓ {name} · {short(data['path'])}]"
+            if result.get("tool") in {"manage_object","join_objects"}:
+                return f"[✓ {short(data['object'])} · {data['action']}]"
+            if result.get("tool")=="render_settings":
+                return f"[✓ {data['engine']} · {data['width']} × {data['height']}]"
         if result.get("tool")=="update_plan" and result.get("success") and isinstance(data,dict):
             done = data["completed"]
             steps = data["steps"]
@@ -590,8 +795,18 @@ class MainView(BaseView):
             return "\n\n".join(rows)
         if result.get("tool") == "request_python" and isinstance(data, dict) and data.get("reason"):
             return f"[✓ Python requested · {short(data['reason'])}]"
+        if result.get("tool") == "inspect_layout" and result.get("success") and isinstance(data, dict):
+            if data.get("bounds_separated"):
+                return "[✓ Mesh bounds separated]"
+            if data.get("surfaces_intersect"):
+                return "[✓ Surface intersection detected]"
+            return "[✓ Bounds overlap · contact uncertain]"
         if result.get("success") and isinstance(data, dict) and "object" in data:
             obj = short(data["object"])
+            if result.get("tool") in {"geometry_pattern", "surface_relief"}:
+                return f"[✓ {obj} · Geometry Nodes · {data['vertices']} vertices]"
+            if result.get("tool") in {"place_relative","move_object"}:
+                return f"[✓ Moved {obj}]"
             if result.get("tool")=="review_mesh":
                 issue = " · outside frame" if data.get("bounds_in_frame") is False else ""
                 return f"[✓ {obj} · {data['faces']} faces{issue}]"
@@ -599,6 +814,23 @@ class MainView(BaseView):
                 return f"[✓ {obj} · {data['action']} · {data['faces']} faces]"
             if result.get("tool")=="create_curve":
                 return f"[✓ {obj} · editable curve]"
+            if result.get("tool") in {"create_plant","create_furniture","create_wall","create_grass","create_rock","create_grille","create_sweep","create_organic"}:
+                action = "Revised" if data["updated"] else "Created"
+                size = " × ".join(f"{value:.3g}" for value in data["dimensions"])
+                return f"[✓ {action} {obj} · {size}]"
+            if result.get("tool") == "turntable":
+                return f"[✓ {obj} · Orbit frames {data['start']}–{data['end']}]"
+            if result.get("tool") == "keyframe_transform":
+                return f"[✓ {obj} · {data['channel']} at frame {data['frame']}]"
+            if result.get("tool") == "bottle_details":
+                parts = []
+                if "fill_fraction" in data:
+                    parts.append(f"{data['fill_fraction']:.0%} {data['drink']} by volume")
+                if "droplets" in data:
+                    parts.append(f"{data['droplets']} water beads")
+                if "cap" in data:
+                    parts.append(f"Cap leaning {data['side']} · wall and base contact")
+                return "[✓ " + " · ".join(parts) + "]"
             if result.get("tool") == "create_vessel":
                 return f"[✓ {obj} · hollow glass]"
             if result.get("tool") == "add_label":
@@ -862,6 +1094,10 @@ class MainView(BaseView):
 
     def _load_existing_chat_history(self):
         """Load existing chat messages from the current chat into the message scrollview."""
+        if self.reference:
+            from ..reference import destination
+            if self.reference.target != destination():
+                self.set_reference(None)
         try:
             import bpy
             context = bpy.context
@@ -918,6 +1154,7 @@ class MainView(BaseView):
                 return
 
             openai_messages = history_manager.get_chat_messages(context)
+            self.set_project_plan(self.latest_project_plan(openai_messages))
 
             message_scrollview = self.get_message_scrollview()
             if not message_scrollview:
@@ -1124,6 +1361,7 @@ class MainView(BaseView):
             return str(content_list)
 
     def _show_empty_chat_message(self, message_scrollview):
+        self.set_project_plan(None)
         message_scrollview.show_scrollbars = False
         message_scrollview.scroll_x = message_scrollview.scroll_y = 0
         self._sync_starters()
@@ -1180,7 +1418,7 @@ class MainView(BaseView):
             else:
 
                 factory.add_message_to_scrollview(
-                    self.components, content, is_ai_response=False
+                    self.components, content, is_ai_response=False, message_id=message.get("message_id")
                 )
 
         except Exception as e:
@@ -1215,6 +1453,9 @@ class MainView(BaseView):
         from ....operators.model_selector import model_label, selected_model
         from ....utils.storage import config_storage
         cfg = config_storage.load_provider_config()
+        self.quality = cfg.get("quality","Standard")
+        if "quality" in self.components:
+            self.components["quality"].set_text("Detail · "+self.quality)
         self.permission = cfg["agent_permission"]
         self.local_provider = cfg["type"] == "openai_compat"
         if "thinking" in self.components:
